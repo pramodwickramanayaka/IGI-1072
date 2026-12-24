@@ -1,0 +1,14 @@
+name: Try the built app on Windows
+on: { push: { branches: ['wip/**'] } }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+      - shell: bash
+        continue-on-error: true
+        env: { SHOW: 'yes' }
+        run: |
+          (cd tests && npm ci --no-audit --no-fund 2>&1 | tail -1)
+          node tests/windows.js 1.1.0
