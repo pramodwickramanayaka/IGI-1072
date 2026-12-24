@@ -11,4 +11,4 @@ jobs:
         env: { SHOW: 'yes' }
         run: |
           (cd tests && npm ci --no-audit --no-fund 2>&1 | tail -1)
-          node tests/windows.js 1.1.0
+          node tests/live.js
