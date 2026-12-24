@@ -1,12 +1,14 @@
 // Runs on a real Windows machine: installs the app, starts it, and checks the shell, WebView2 and playigi.com detection.
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs'), path = require('path'), http = require('http');
-const { chromium } = require('playwright-core');
+const { attach } = require('./cdp');
 const version = process.argv[2], OUT = path.join(__dirname, '../dist'), PICS = path.join(__dirname, 'pictures');
 const DIR = path.join(process.env.LOCALAPPDATA, 'Programs', 'IGI 1072'), EXE = path.join(DIR, 'IGI-1072.exe');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+setInterval(() => {}, 1000); // never ends quietly
+const t0 = Date.now();
 let bad = 0;
-const is = (name, got, want) => { const ok = typeof want === 'function' ? !!want(got) : got === want; if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', name, ok ? '' : `-> ${JSON.stringify(got)}`); };
+const is = (name, got, want) => { const ok = typeof want === 'function' ? !!want(got) : got === want; if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', `${Math.round((Date.now() - t0) / 1000)}s`, name, ok ? '' : `-> ${JSON.stringify(got)}`); };
 const ps = (s) => execFileSync('powershell', ['-NoProfile', '-Command', s], { encoding: 'utf8' }).trim();
 const until = async (f, ms = 20000) => { const t = Date.now(); for (;;) { const v = await Promise.resolve().then(f).catch(() => null); if (v) return v; if (Date.now() - t > ms) return v; await sleep(250); } };
 const reg = (key, name) => ps(`(Get-ItemProperty -Path 'HKCU:\\${key}' -ErrorAction SilentlyContinue).'${name}'`);
@@ -21,13 +23,7 @@ let why = '';
 
 async function open(args = []) {
   spawn(EXE, args, { detached: true, stdio: 'ignore' }).unref();
-  return attach();
-}
-async function attach() {
-  const b = await until(() => chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 8000 }).catch((e) => { why = e.message; }), 45000);
-  if (!b) return null;
-  const page = await until(() => b.contexts()[0].pages().find((p) => p.url().includes('tauri')));
-  return { b, page };
+  return until(() => attach(9222, 'tauri').catch((e) => { why = e.message; }), 45000);
 }
 
 (async () => {
@@ -39,15 +35,15 @@ async function attach() {
 
   // Lets this test look inside the app. An administrator has to allow it on the PC, so it is never possible by accident.
   ps("$k='HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name 'IGI-1072.exe' -Value '--remote-debugging-port=9222 --use-fake-device-for-media-stream'");
-  const app = await open();
-  if (!app?.page) {
-    console.log('FAIL the app window did not open. Running:', running(), 'attached:', !!app, why.slice(0, 400), app ? JSON.stringify(app.b.contexts().map((c) => c.pages().map((p) => p.url()))) : '');
+  const page = await open();
+  if (!page) {
+    console.log('FAIL the app window did not open. Running:', running(), why.slice(0, 600));
     console.log(ps("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { $_.CommandLine.Substring(0,[math]::Min(900,$_.CommandLine.Length)) } | Select-Object -First 1"));
     picture('failed'); return end(1);
   }
-  const { page } = app;
-  const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  await page.waitForSelector('#sign:not([hidden])', { timeout: 20000 });
+  const { errors } = page;
+  await page.shown('sign');
+  is('opens on the sign-in screen', await page.evaluate(() => document.getElementById('signGo').textContent), 'Sign in');
   await sleep(1500); picture('1-first-start');
   const about = await page.evaluate(() => window.__TAURI__.core.invoke('about'));
   is('knows its version and that it is installed', `${about.version} ${about.installed}`, `${version} true`); console.log('     WebView2', about.engine);
@@ -107,7 +103,7 @@ async function attach() {
     execFileSync(path.join(OUT, `IGI-1072-Setup-${version}.exe`), ['/S', '/UPDATE', '/HIDDEN']);
     is('an update opens the app again', await until(() => running() === 1, 20000), true); await sleep(3000);
   }
-  await app.b.close().catch(() => {});
+  page.close();
   const cmd = ps("(Get-CimInstance Win32_Process -Filter \"Name='IGI-1072.exe'\").CommandLine"); is('and keeps it in the tray', cmd, (c) => c.includes('--hidden'));
 
   execFileSync(path.join(DIR, 'Uninstall.exe'), ['/S']);
