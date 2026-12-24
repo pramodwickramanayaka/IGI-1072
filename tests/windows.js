@@ -15,10 +15,14 @@ const reg = (key, name) => ps(`(Get-ItemProperty -Path 'HKCU:\\${key}' -ErrorAct
 const UN = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\IGI1072';
 const running = () => +ps("(Get-Process -Name 'IGI-1072' -ErrorAction SilentlyContinue | Measure-Object).Count");
 const picture = (name) => { try { ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size); $i.Save('${path.join(PICS, name)}.png'); $c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $q=New-Object System.Drawing.Imaging.EncoderParameters 1; $q.Param[0]=[System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality,[long]45); $i.Save('${path.join(PICS, name)}.jpg',$c,$q)`);
-  if (process.env.SHOW) console.log(`PICTURE ${name} ${fs.readFileSync(`${path.join(PICS, name)}.jpg`).toString('base64')}`); } catch (e) { console.log('no picture:', e.message.slice(0, 200)); } };
+} catch (e) { console.log('no picture:', e.message.slice(0, 200)); } };
 
 /** Leaves only after everything has been printed. */
-const end = (code) => new Promise(() => process.stdout.write('\n', () => setTimeout(() => process.exit(code), 500)));
+const end = (code) => {
+  // Very long lines make GitHub drop the rest of the log, so pictures go last and in short pieces.
+  if (process.env.SHOW) for (const f of fs.readdirSync(PICS).filter((x) => x.endsWith('.jpg'))) for (const part of fs.readFileSync(path.join(PICS, f)).toString('base64').match(/.{1,2000}/g)) console.log(`PICTURE ${f} ${part}`);
+  return new Promise(() => process.stdout.write('\n', () => setTimeout(() => process.exit(code), 1500)));
+};
 let why = '';
 
 async function open(args = []) {
