@@ -2,7 +2,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: [main, 'wip/**']
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
@@ -82,6 +82,7 @@ jobs:
         timeout-minutes: 12
         env:
           UPDATES_TO: ${{ inputs.pretend && 'yes' || '' }}
+          SHOW: ${{ startsWith(github.ref_name, 'wip/') && 'yes' || '' }}
         run: |
           (cd tests && npm ci --no-audit --no-fund)
           node tests/windows.js ${{ steps.v.outputs.v }}
