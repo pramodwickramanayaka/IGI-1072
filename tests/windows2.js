@@ -49,8 +49,8 @@ const end = (code) => { if (process.env.SHOW) for (const f of fs.readdirSync(PIC
   is('the friend sees the play time start', await until(() => K.evaluate(() => [...document.querySelectorAll('.tile small.g')].map((x) => x.textContent)[0]), 15000), (x) => /^\d+m$/.test(x));
 
   await K.click('#mute'); await sleep(1500);
-  const cpu = () => ps("$w=(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object ProcessId); ((Get-Process -Id $w,(Get-Process IGI-1072).Id -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum)"), a = +cpu(), at = Date.now(); await sleep(12000);
-  console.log(`     in a call with the game in front: ${((+cpu() - a) / (Date.now() - at) * 1e5).toFixed(1)}% of one processor core, ${ps("$w=(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object ProcessId); [math]::Round((Get-Process -Id $w,(Get-Process IGI-1072).Id -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum/1MB)")} MB`);
+  const cpu = () => ps("$w=(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object ProcessId); ((Get-Process -Id (@($w)+@((Get-Process IGI-1072).Id)) -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum)"), a = +cpu(), at = Date.now(); await sleep(12000);
+  console.log(`     in a call with the game in front: ${((+cpu() - a) / (Date.now() - at) * 1e5).toFixed(1)}% of one processor core, ${ps("$w=(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object ProcessId); [math]::Round((Get-Process -Id (@($w)+@((Get-Process IGI-1072).Id)) -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum/1MB)")} MB`);
   await app.evaluate(() => document.getElementById('leave').click()); await sleep(2000);
   is('leaving closes the overlay', await attach(9222, 'overlay').then(() => 'open', () => 'closed'), 'closed'); if (sound) is('leaving gives the game its volume back', volume().every((x) => Math.abs(x - own) < 0.02), true);
   typed.length = 0; key(0x31); await sleep(500); is('the keys belong to the game again', typed.join(), '1');
