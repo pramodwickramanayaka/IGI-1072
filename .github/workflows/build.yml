@@ -17,8 +17,8 @@ jobs:
   rules:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci
         working-directory: tests
@@ -30,10 +30,11 @@ jobs:
     env:
       OUT: ${{ github.workspace }}\dist
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v5
+        id: cache
         with:
           path: |
             ~/.cargo/registry
@@ -59,6 +60,13 @@ jobs:
       - name: Build
         run: cargo build --release
         working-directory: src-tauri
+      - uses: actions/cache/save@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: win-${{ hashFiles('src-tauri/Cargo.lock') }}
       - name: Installer
         shell: bash
         run: |
@@ -85,7 +93,7 @@ jobs:
         run: |
           if [ -n "$UPDATE_KEY" ]; then node tools/sign.mjs "dist/IGI-1072-Setup-${{ steps.v.outputs.v }}.exe" ${{ steps.v.outputs.v }}
           else echo "::warning::UPDATE_KEY is not set, so installed copies will not update to this version by themselves"; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: IGI-1072-${{ steps.v.outputs.v }}

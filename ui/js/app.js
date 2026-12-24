@@ -2,6 +2,7 @@ import { CONFIG } from './config.js';
 import { Rooms, cleanCode, showCode, validCode } from './room.js';
 import { Mesh, LEVELS } from './voice.js';
 import { $, icon, T, call, quiet, listen, S, save, toast, face, dialog } from './ui.js';
+import { net } from './net.js';
 import { account } from './account.js';
 import { Play, spell } from './play.js';
 import * as people from './people.js';
@@ -139,7 +140,7 @@ async function getRelay(config) {
   relayReady = false;
   if (!/^https:\/\/[\w.-]+\.workers\.dev(\/|$)/.test(config.relayUrl || '')) return stun;
   try {
-    const r = await fetch(config.relayUrl, { method: 'POST', headers: { Authorization: `Bearer ${await rooms.token()}` }, signal: AbortSignal.timeout(6000) });
+    const r = await fetch(config.relayUrl, { method: 'POST', headers: { Authorization: `Bearer ${await net.token()}` }, signal: AbortSignal.timeout(6000) });
     const { iceServers } = await r.json();
     if (!r.ok || !Array.isArray(iceServers)) return stun;
     relayReady = true;

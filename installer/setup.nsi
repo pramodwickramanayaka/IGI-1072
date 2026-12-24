@@ -9,11 +9,16 @@ Unicode true
 !ifndef OUT
   !define OUT "../dist"
 !endif
+!ifdef NSIS_WIN32_MAKENSIS
+  !define S "\"
+!else
+  !define S "/"
+!endif
 !define EXE "IGI-1072.exe"
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\IGI1072"
 
 Name "${NAME}"
-OutFile "${OUT}/IGI-1072-Setup-${VER}.exe"
+OutFile "${OUT}${S}IGI-1072-Setup-${VER}.exe"
 InstallDir "$LOCALAPPDATA\Programs\IGI 1072"
 InstallDirRegKey HKCU "Software\VYROX\IGI 1072" "Path"
 RequestExecutionLevel user      ; installs for this Windows user only, so no administrator prompt
@@ -54,7 +59,7 @@ Section "Install"
     StrCpy $9 "old"
   ${EndIf}
   SetOutPath "$INSTDIR"
-  File "${OUT}/${EXE}"
+  File "${OUT}${S}${EXE}"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\IGI 1072.lnk" "$INSTDIR\${EXE}"
   ; An update does not bring back a desktop icon that the player removed.
