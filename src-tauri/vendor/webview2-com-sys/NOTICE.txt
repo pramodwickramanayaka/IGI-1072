@@ -1,0 +1,2 @@
+Based on webview2-com-sys 0.39.1 by Bill Avery (https://github.com/wravery/webview2-rs), MIT License.
+Changed for IGI 1072: the Microsoft WebView2 loader DLL is embedded and loaded at run time (src/loader.rs).

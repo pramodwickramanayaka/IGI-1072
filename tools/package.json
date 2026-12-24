@@ -1,0 +1,10 @@
+{
+  "name": "igi-1072-tools",
+  "private": true,
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "^5.3.1",
+    "@fontsource/saira-semi-condensed": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1"
+  }
+}
