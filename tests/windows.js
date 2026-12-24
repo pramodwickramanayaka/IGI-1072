@@ -61,7 +61,7 @@ async function open(args = []) {
 
   // ---- playigi.com detection with real browsers and pages that carry the same titles ----
   const typed = [];
-  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); if (q.url.startsWith('/key')) { typed.push(q.url.slice(5)); return r.end(); } r.end(`<title>${decodeURIComponent(q.url.slice(1))}</title><body style="background:#456;color:#fff"><h1>test page</h1><script>onkeydown=(e)=>fetch('/key?'+e.code);onclick=()=>fetch('/key?click');const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.start()</script>`); }).listen(9444);
+  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); if (q.url.startsWith('/key')) { typed.push(q.url.slice(5)); return r.end(); } r.end(`<title>${decodeURIComponent(q.url.slice(1))}</title><body style="background:#456;color:#fff"><h1>test page</h1><script>onkeydown=(e)=>fetch('/key?'+e.key);onclick=()=>fetch('/key?click');const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.start()</script>`); }).listen(9444);
   await page.evaluate(() => { window.seen = []; window.__TAURI__.event.listen('play', (e) => window.seen.push(e.payload)); return window.__TAURI__.core.invoke('play_watch', { on: true }); });
   const last = () => page.evaluate(() => window.seen.at(-1) ?? null);
   const front = () => ps("Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class F{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string T(){var s=new StringBuilder(300);GetWindowText(GetForegroundWindow(),s,300);return s.ToString();}}';[F]::T()");
@@ -123,7 +123,7 @@ public static void Key(byte v,byte m){if(m!=0)keybd_event(m,0,0,UIntPtr.Zero);ke
 
     typed.length = 0; win('[W]::Key(0x61,0); Start-Sleep -m 200; [W]::Key(0x31,0x12); Start-Sleep -m 200; [W]::Key(0x57,0)'); await sleep(700);
     is('both keys work', (await ev('hot')).join(), 'call0,snd-suuu');
-    is('the game gets only the other keys', typed.filter((k) => !k.startsWith('Alt')).join(), 'KeyW');
+    is('the game gets only the other keys', typed.filter((k) => k !== 'Alt').join(), 'w');
 
     const check = path.join(OUT, 'mixcheck.exe'), volume = () => execFileSync(check, ['show'], { encoding: 'utf8' }).trim();
     if (fs.existsSync(check) && !volume().includes('no browser')) {
@@ -154,6 +154,9 @@ public static void Key(byte v,byte m){if(m!=0)keybd_event(m,0,0,UIntPtr.Zero);ke
   await page.evaluate(() => window.__TAURI__.core.invoke('win_mini', { on: false })); await sleep(700);
   is('full size again', await page.evaluate(() => `${innerWidth}x${innerHeight}`), '380x660');
   spawn(EXE, [], { stdio: 'ignore' }); await sleep(3000); is('only one copy runs', running(), 1);
+  const engine = async (what) => { const t = () => ps("(Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum"); const a = +t(), at = Date.now(); await sleep(8000); console.log(`     web engine, ${what}: ${((+t() - a) / (Date.now() - at) * 1e5).toFixed(1)}% of one processor core`); };
+  await page.evaluate(() => window.__TAURI__.core.invoke('win_show')); await sleep(800); await engine('snow falling in the window in use');
+  spawn('notepad.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(2500); await engine('another window in use'); ps('Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue');
   is('no errors in the page', page.errors.filter((e) => !/api.github.com|404|403/.test(e)).join(' | '), '');
   const [cpu, mem] = ps("$p=Get-Process 'IGI-1072'; $a=$p.CPU; Start-Sleep 10; $p.Refresh(); \"$([math]::Round(($p.CPU-$a)*10,2)) $([math]::Round($p.WorkingSet64/1MB))\"").split(' ');
   console.log(`     idle: ${cpu}% of one processor core, ${mem} MB for the app itself`);
