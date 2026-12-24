@@ -12,14 +12,19 @@ const until = async (f, ms = 20000) => { const t = Date.now(); for (;;) { const 
 const reg = (key, name) => ps(`(Get-ItemProperty -Path 'HKCU:\\${key}' -ErrorAction SilentlyContinue).'${name}'`);
 const UN = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\IGI1072';
 const running = () => +ps("(Get-Process -Name 'IGI-1072' -ErrorAction SilentlyContinue | Measure-Object).Count");
-const picture = (name) => { try { ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size); $i.Save('${path.join(PICS, name)}.png')`); } catch (e) { console.log('no picture:', e.message.slice(0, 200)); } };
+const picture = (name) => { try { ps(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object System.Drawing.Bitmap $b.Width,$b.Height; $g=[System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($b.X,$b.Y,0,0,$i.Size); $i.Save('${path.join(PICS, name)}.png'); $c=[System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $q=New-Object System.Drawing.Imaging.EncoderParameters 1; $q.Param[0]=[System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality,[long]45); $i.Save('${path.join(PICS, name)}.jpg',$c,$q)`);
+  if (process.env.SHOW) console.log(`PICTURE ${name} ${fs.readFileSync(`${path.join(PICS, name)}.jpg`).toString('base64')}`); } catch (e) { console.log('no picture:', e.message.slice(0, 200)); } };
+
+/** Leaves only after everything has been printed. */
+const end = (code) => new Promise(() => process.stdout.write('\n', () => setTimeout(() => process.exit(code), 500)));
+let why = '';
 
 async function open(args = []) {
-  spawn(EXE, args, { detached: true, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222 --use-fake-device-for-media-stream' } }).unref();
+  spawn(EXE, args, { detached: true, stdio: 'ignore' }).unref();
   return attach();
 }
 async function attach() {
-  const b = await until(() => chromium.connectOverCDP('http://127.0.0.1:9222'), 40000);
+  const b = await until(() => chromium.connectOverCDP('http://127.0.0.1:9222', { timeout: 8000 }).catch((e) => { why = e.message; }), 45000);
   if (!b) return null;
   const page = await until(() => b.contexts()[0].pages().find((p) => p.url().includes('tauri')));
   return { b, page };
@@ -32,8 +37,14 @@ async function attach() {
   is('installs without questions', fs.existsSync(EXE), true);
   is('is listed in Windows with its version', reg(UN, 'DisplayVersion'), version);
 
+  // Lets this test look inside the app. An administrator has to allow it on the PC, so it is never possible by accident.
+  ps("$k='HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name 'IGI-1072.exe' -Value '--remote-debugging-port=9222 --use-fake-device-for-media-stream'");
   const app = await open();
-  if (!app?.page) { picture('failed'); console.log('The app window did not open. Running:', running()); process.exit(1); }
+  if (!app?.page) {
+    console.log('FAIL the app window did not open. Running:', running(), 'attached:', !!app, why.slice(0, 400), app ? JSON.stringify(app.b.contexts().map((c) => c.pages().map((p) => p.url()))) : '');
+    console.log(ps("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { $_.CommandLine.Substring(0,[math]::Min(900,$_.CommandLine.Length)) } | Select-Object -First 1"));
+    picture('failed'); return end(1);
+  }
   const { page } = app;
   const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.waitForSelector('#sign:not([hidden])', { timeout: 20000 });
@@ -101,5 +112,5 @@ async function attach() {
 
   execFileSync(path.join(DIR, 'Uninstall.exe'), ['/S']);
   is('uninstalls completely', await until(() => !fs.existsSync(EXE) && running() === 0 && !reg(UN, 'DisplayVersion'), 20000), true);
-  console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);
-})().catch((e) => { picture('failed'); console.log('ERROR', e.message); process.exit(1); });
+  console.log(bad ? `${bad} FAILED` : 'all passed'); return end(bad ? 1 : 0);
+})().catch((e) => { console.log('ERROR', e.message); picture('failed'); return end(1); });
