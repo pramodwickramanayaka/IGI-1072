@@ -34,3 +34,9 @@ jobs:
         run: |
           (cd tests && npm ci --no-audit --no-fund)
           node tests/windows.js 1.2.0
+      - name: A room with a friend
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        env: { SHOW: '1' }
+        run: node tests/windows2.js
