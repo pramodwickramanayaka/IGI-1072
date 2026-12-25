@@ -1,9 +1,9 @@
 // Installs an older version, clicks "Check for updates" in it, and waits for the new one.
-//   node update.js 1.1.0 1.2.0 [local]     local: the files come from dist/ and not yet from a GitHub release
+//   node update.js 1.1.0 1.2.0 [local | tray]     local: the files come from dist/ and not yet from a GitHub release. tray: nobody clicks anything
 const { execFileSync, spawn } = require('child_process');
 const fs = require('fs'), path = require('path');
 const { attach } = require('./cdp');
-const [from, to, local] = process.argv.slice(2), OUT = path.join(__dirname, '../dist'), PICS = path.join(__dirname, 'pictures');
+const [from, to, how] = process.argv.slice(2), local = how === 'local', tray = how === 'tray', OUT = path.join(__dirname, '../dist'), PICS = path.join(__dirname, 'pictures');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), t0 = Date.now(); let bad = 0;
 const is = (name, got, want) => { const ok = typeof want === 'function' ? !!want(got) : got === want; if (!ok) bad++; console.log(ok ? 'PASS' : 'FAIL', `${Math.round((Date.now() - t0) / 1000)}s`, name, ok ? '' : `-> ${JSON.stringify(got)}`); };
 const ps = (s) => { try { return execFileSync('powershell', ['-NoProfile', '-Command', s], { encoding: 'utf8' }).trim(); } catch (e) { return ''; } };
@@ -21,6 +21,14 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
   if (!ps("(Get-Process IGI-1072 -ErrorAction SilentlyContinue).Id")) spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
   let page = await until(() => attach(9222, 'tauri'), 40000); await sleep(1500);
   await page.evaluate(() => { localStorage.setItem('igi1072', JSON.stringify({ consent: true, guest: true, play: false, name: 'Pramod', ns: false, volumes: { abc: 0.5 } })); });
+  if (tray) {
+    // The player closed the window, so the app is only an icon next to the clock.
+    await page.evaluate(() => window.__TAURI__.core.invoke('win_hide')); await sleep(500); await page.evaluate(() => location.reload()).catch(() => {}); page.close();
+    is('with the window closed it updates by itself', await until(() => installed() === to, 120000), true);
+    page = await until(() => attach(9222, 'tauri'), 40000); await sleep(3000);
+    is('and stays in the tray as the new one', await page.evaluate(async () => `${document.querySelector('.ver').textContent}`), (t) => t.includes(to)); picture('update-tray');
+    is('no window pops up', ps("(Get-Process IGI-1072).MainWindowTitle"), ''); console.log(bad ? `${bad} FAILED` : 'all passed'); return end(bad ? 1 : 0);
+  }
   if (local) {
     const dir = path.join(process.env.LOCALAPPDATA, 'VYROX', 'IGI-1072', 'update');
     await page.evaluate(() => location.reload()).catch(() => {}); await sleep(2500);
