@@ -65,7 +65,8 @@ async function open(args = []) {
   await page.evaluate(() => { window.seen = []; window.__TAURI__.event.listen('play', (e) => window.seen.push(e.payload)); return window.__TAURI__.core.invoke('play_watch', { on: true }); });
   const last = () => page.evaluate(() => window.seen.at(-1) ?? null);
   const front = () => ps("Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class F{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string T(){var s=new StringBuilder(300);GetWindowText(GetForegroundWindow(),s,300);return s.ToString();}}';[F]::T()");
-  const browsers = [['Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'], ['Edge', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe']].filter(([, p]) => fs.existsSync(p));
+  // Only Chrome: the game does not run in Edge.
+  const browsers = [['Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe']].filter(([, p]) => fs.existsSync(p));
   for (const [name, exe] of browsers) {
     const show = async (title) => {
       await page.evaluate(() => window.__TAURI__.core.invoke('win_hide')); await sleep(300);
