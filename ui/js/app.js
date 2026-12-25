@@ -934,7 +934,7 @@ function start() {
     else if (id === 'leave') leaveRoom();
     else if (id === 'quit') { await Promise.race([Promise.all([leaveRoom(), account.flush()]), new Promise((r) => setTimeout(r, 1300))]); quiet('quit'); }
   });
-  quiet('about').then((a) => { if (a) { about = a; document.querySelectorAll('.ver').forEach((e) => { e.textContent = `Version ${a.version}`; }); if (!a.installed) $('updMsg').textContent = 'The portable app only tells you about new versions.'; } });
+  quiet('about').then((a) => { if (a) { about = a; if (a.unseen) { seen(false); installWhenQuiet(); } document.querySelectorAll('.ver').forEach((e) => { e.textContent = `Version ${a.version}`; }); if (!a.installed) $('updMsg').textContent = 'The portable app only tells you about new versions.'; } });
 
   setInterval(animate, 50);
   setInterval(listenIn, 100);

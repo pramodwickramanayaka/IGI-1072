@@ -38,6 +38,8 @@ static FRONT: AtomicBool = AtomicBool::new(false);
 static HOTKEYS: Mutex<(u32, Vec<Hotkey>)> = Mutex::new((0, Vec::new()));
 static IS_MINI: AtomicBool = AtomicBool::new(false);
 static START_HIDDEN: AtomicBool = AtomicBool::new(false);
+/// Started with Windows and not opened yet. The page asks, because a hidden window looks like any other to it.
+static UNSEEN: AtomicBool = AtomicBool::new(false);
 
 /// Every window of the app must start the web engine with the same options.
 pub const BROWSER_ARGS: &str = concat!(
@@ -72,6 +74,7 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn reveal(app: &AppHandle) {
+    UNSEEN.store(false, Relaxed);
     if let Some(w) = main_window(app) {
         let _ = w.unminimize();
         let _ = w.show();
@@ -250,6 +253,7 @@ fn about() -> serde_json::Value {
         "version": env!("CARGO_PKG_VERSION"),
         "engine": tauri::webview_version().unwrap_or_default(),
         "installed": sys::is_installed(),
+        "unseen": UNSEEN.load(Relaxed),
     })
 }
 
@@ -410,7 +414,9 @@ fn main() {
         sys::webview_missing();
         return;
     }
-    START_HIDDEN.store(std::env::args().any(|a| a == "--hidden"), Relaxed);
+    let hidden = std::env::args().any(|a| a == "--hidden");
+    START_HIDDEN.store(hidden, Relaxed);
+    UNSEEN.store(hidden, Relaxed);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| reveal(app)))
