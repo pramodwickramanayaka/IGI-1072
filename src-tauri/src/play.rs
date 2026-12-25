@@ -1,6 +1,6 @@
 //! Decides whether the window in front is playigi.com. Only the answer, yes or no, ever leaves this file.
 
-const BROWSERS: [&str; 14] = [
+pub const BROWSERS: [&str; 14] = [
     "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "browser.exe",
     "arc.exe", "zen.exe", "librewolf.exe", "waterfox.exe", "thorium.exe", "floorp.exe",
 ];

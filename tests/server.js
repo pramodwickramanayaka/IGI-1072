@@ -5,7 +5,7 @@ const { WebSocketServer } = require('ws');
 const targaryen = require('targaryen');
 const ROOT = path.join(__dirname, '..'), UI = path.join(ROOT, 'ui');
 const PORT = +process.argv[2] || 9333;
-const rules = JSON.parse(fs.readFileSync(path.join(ROOT, 'database.rules.json')));
+const rules = JSON.parse(fs.readFileSync(process.env.RULES || path.join(ROOT, 'database.rules.json')));
 let db = targaryen.database(rules, {}, Date.now());
 const conns = new Set(), log = { denied: [], writes: 0, bytes: 0 };
 let block = false, shift = 0; // an outage, and a clock change
@@ -58,7 +58,7 @@ const env = { TURN_KEY_ID: 'test', TURN_KEY_SECRET: 'only-for-tests' };
 let worker = null;
 import(`data:text/javascript;base64,${fs.readFileSync(path.join(ROOT, 'relay/worker.js')).toString('base64')}`).then((m) => { worker = m.default; });
 
-const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', png: 'image/png', svg: 'image/svg+xml' };
+const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', png: 'image/png', svg: 'image/svg+xml', webp: 'image/webp', ogg: 'audio/ogg', wasm: 'application/wasm' };
 const CSP = JSON.parse(fs.readFileSync(path.join(ROOT, 'src-tauri/tauri.conf.json'))).app.security.csp.replace('connect-src ', 'connect-src http://127.0.0.1:* ws://127.0.0.1:* ');
 const srv = http.createServer((q, r) => {
   const u = new URL(q.url, 'http://x');
@@ -80,10 +80,11 @@ const srv = http.createServer((q, r) => {
     if (u.pathname === '/_block') { block = u.searchParams.get('on') === '1'; if (block) conns.forEach((c) => c.ws.terminate()); return send({ block }); }
     if (u.pathname === '/_set') { const { p, v } = JSON.parse(body); force(p, v); return send({ ok: 1 }); }
     if (u.pathname === '/_now') { shift = +u.searchParams.get('ms'); return send({ shift }); }
-    const f = path.join(UI, u.pathname === '/' ? 'index.html' : u.pathname);
-    if (!f.startsWith(UI) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+    const old = u.pathname.startsWith('/old/') && process.env.OLD_UI, file = old ? u.pathname.slice(4) : u.pathname, dir = old || UI;
+    const f = path.join(dir, file === '/' ? 'index.html' : file);
+    if (!f.startsWith(dir) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
     let data = fs.readFileSync(f);
-    if (u.pathname === '/js/config.js') {
+    if (file === '/js/config.js') {
       data = String(data).replace('emulator: null', `emulator: { auth: 'http://127.0.0.1:${PORT}', host: '127.0.0.1', port: ${PORT} }`)
         .replace(/stun: \[.*\]/, "stun: ['stun:127.0.0.1:3479']").replace(/server: '.*'/, `server: 'http://127.0.0.1:${PORT}/worker'`);
     }

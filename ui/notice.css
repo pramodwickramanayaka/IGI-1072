@@ -1,0 +1,11 @@
+@import url(overlay.css);
+.card{position:absolute;inset:0;display:flex;gap:14px;padding:14px;background:#14181A;border:1px solid #2B3436;border-radius:14px;overflow:hidden}
+.card .pic{width:54px;height:54px;border-radius:13px;font-size:25px}
+.card>div{min-width:0;flex:1}
+small{display:block;font-size:11.5px;line-height:1.3;color:#8FA09A}
+b{display:block;font-weight:600;font-size:15px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#text{display:block;font-size:13px;color:#8FA09A;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+p{display:flex;gap:8px;margin-top:9px}
+button{font:600 13px/32px Plex;height:32px;padding:0 16px;border:0;border-radius:9px;background:#262E30;color:#E8EFEC}
+button:hover{filter:brightness(1.12)}
+#yes{background:#3DF5B0;color:#06231A}

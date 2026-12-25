@@ -1,0 +1,66 @@
+[data-xmas]{
+  --bg:#07131A; --panel:#10232B; --panel2:#24404A; --line:rgb(190 224 232/.15); --edge:rgb(190 224 232/.24); --dim:#A9C2C8; --text:#F2F8F9;
+  --live:#5BFFC2; --on-live:#05231A; --bad:#FF8078; --bad-bg:rgb(120 34 34/.5); --gold:#FFC66B;
+  --face-ring:0 0 0 2px #5BFFC2,0 0 16px rgb(61 245 176/.75);
+}
+[data-xmas] .shell{border-color:rgb(190 224 232/.2);isolation:isolate}
+[data-xmas] .night,[data-xmas] .snow{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+[data-xmas] .night{z-index:-3;background:linear-gradient(180deg,rgb(5 13 18/.45) 0,rgb(6 16 21/.42) 130px,rgb(6 16 21/.82) 330px,rgb(6 16 21/.93)),url(room.webp) center/cover}
+[data-xmas] [data-on=start] .night{background:linear-gradient(180deg,rgb(5 13 18/.5) 0,rgb(5 13 18/.12) 150px,transparent 220px,transparent 330px,rgb(6 16 21/.8) 480px),url(home.webp) center -52px/380px 660px,#0F2229}
+[data-xmas] .snow.far{z-index:-1}
+[data-xmas] .snow.near{z-index:5;-webkit-mask-image:linear-gradient(180deg,#000 0,#000 40%,rgb(0 0 0/.32) 62%);mask-image:linear-gradient(180deg,#000 0,#000 40%,rgb(0 0 0/.32) 62%)}
+[data-xmas] .screen.list,[data-xmas] .screen.ct,[data-xmas] .screen.fl{padding-top:8px}
+[data-xmas] .is-mini .string{position:absolute;left:0;top:-8px;width:340px;margin:0}
+[data-xmas] .is-mini .mini{padding-top:9px}
+[data-xmas] .is-mini .snow,[data-xmas] .is-mini .night{display:none}
+[data-xmas] .string{position:relative;width:380px;height:34px;flex:none;margin:-3px 0 -8px -1px;stroke:none;overflow:visible;z-index:2;pointer-events:none}
+.hal{animation:tw 3s ease-in-out infinite alternate}
+.hal.h1{animation-duration:2.1s;animation-delay:-1s}
+.hal.h2{animation-duration:3.9s;animation-delay:-2.3s}
+.still .hal{animation-play-state:paused}
+@keyframes tw{from{opacity:.45}to{opacity:1}}
+[data-xmas] .bar{position:relative;z-index:3}
+[data-xmas] .mark,[data-xmas] .ib{color:#C6DADF}
+[data-xmas] .mark b{color:var(--text)}
+[data-xmas] .bar .mine{box-shadow:0 0 0 1.5px rgb(255 198 107/.8),0 0 12px rgb(255 198 107/.5)}
+
+/* Panels are see-through, but nothing is blurred live, so the game keeps the graphics card. */
+[data-xmas] :is(.pan,.tl,.tile:not(.empty),.dock,.inp,.pad,.q,.cmpb,.now,.addf,.insig,.rkgo,.lnk){background:rgb(13 29 36/.76);border-color:rgb(200 230 238/.15);box-shadow:inset 0 1px 0 rgb(255 255 255/.08)}
+[data-xmas] :is(.tl,.dock button):hover{background:rgb(38 66 76/.72)}
+[data-xmas] :is(.field input,.pan .field input,select,.chips button:not([aria-pressed=true]),.seg,.reacts .hit,.quick .hit,.mon){background:rgb(5 14 18/.6);border-color:rgb(200 230 238/.16)}
+[data-xmas] .field input:focus{border-color:var(--live)}
+[data-xmas] .btn:not(.main,.hot,.flat){background:rgb(60 88 97/.72)}
+[data-xmas] .btn:not(.main,.hot,.flat):hover{background:rgb(78 110 120/.8)}
+[data-xmas] :is(.btn.main,.dock .main){background:linear-gradient(180deg,#FFDB9C,#FFBE58);color:#2B1A02;box-shadow:0 0 0 1px rgb(255 226 170/.7) inset,0 6px 26px rgb(255 184 84/.4),0 0 60px rgb(255 184 84/.2)}
+[data-xmas] .inp .btn.main{box-shadow:none}
+[data-xmas] .btn.hot{background:#3DF5B0;color:#05231A;box-shadow:0 0 20px rgb(61 245 176/.45)}
+[data-xmas] .hero h1{text-shadow:0 2px 24px rgb(4 12 16/.6)}
+[data-xmas] .hero h1 b{text-shadow:0 0 2px #C9FFE9,0 0 18px rgb(61 245 176/.75),0 0 54px rgb(61 245 176/.5)}
+[data-xmas] #start .hero p{color:#FFE2AE;text-shadow:0 0 18px rgb(255 190 90/.55),0 1px 6px rgb(4 12 16/.8)}
+[data-xmas] .hero{padding-top:14px}
+[data-xmas] #sign .hero{padding-top:4px}
+[data-xmas] .tl svg{color:var(--gold);filter:drop-shadow(0 0 6px rgb(255 190 90/.7))}
+[data-xmas] .nowp{border-color:rgb(200 230 238/.13)}
+[data-xmas] .nowp li{box-shadow:0 0 0 2px #12252C,0 0 0 3.5px #3DF5B0}
+[data-xmas] :is(.link,.foot,.hint){text-shadow:0 1px 6px rgb(4 12 16/.9)}
+
+/* Snow that has settled, and a hat for whoever holds the first place in the room */
+[data-xmas] .pan::before,[data-xmas] .tile:not(.empty)::before{content:"";position:absolute;left:0;top:-9px;width:100%;height:18px;background:url(cap-1.svg) center/100% 100% no-repeat;pointer-events:none;z-index:2;filter:drop-shadow(0 2px 2px rgb(3 10 14/.45))}
+[data-xmas] .tile:nth-child(4n+2)::before{background-image:url(cap-2.svg)}
+[data-xmas] .tile:nth-child(4n+3)::before{background-image:url(cap-3.svg)}
+[data-xmas] .tile:nth-child(4n)::before{background-image:url(cap-4.svg)}
+[data-xmas] .tile.host .ph::after{content:"";position:absolute;left:-13px;top:-16px;width:37px;height:29px;background:url(hat.svg) center/contain no-repeat;transform:rotate(-20deg);filter:drop-shadow(0 2px 3px rgb(3 10 14/.5));z-index:3}
+[data-xmas] #room{padding-top:6px}
+[data-xmas] .copy{text-shadow:0 0 20px rgb(200 235 240/.35)}
+[data-xmas] .tile.on{border-color:#5BFFC2;background:linear-gradient(100deg,rgb(24 92 74/.8),rgb(13 40 40/.8));box-shadow:0 0 0 1px rgb(91 255 194/.5),0 0 26px rgb(61 245 176/.42),inset 0 0 18px rgb(61 245 176/.12)}
+[data-xmas] .tile .pct{background:none;text-shadow:0 0 6px #07131A,0 0 6px #07131A}
+[data-xmas] .tile canvas{filter:drop-shadow(0 0 4px rgb(61 245 176/.8))}
+[data-xmas] .tile.empty{border-color:rgb(200 230 238/.24)}
+[data-xmas] .dock .talk{background:linear-gradient(180deg,#5BFFC2,#2FDC9B);box-shadow:0 0 24px rgb(61 245 176/.5)}
+[data-xmas] .dock [data-n]::after{background:var(--gold)!important;color:#2B1A02!important;box-shadow:0 0 12px rgb(255 190 90/.8)}
+[data-xmas] .msgs p{background:rgb(30 54 63/.86)}
+[data-xmas] .msgs .me p{background:linear-gradient(180deg,#3DE3A6,#2CC98F);color:#04221A}
+[data-xmas] .ev:not(.bad){color:#FFE2AE}
+[data-xmas] :is(.flash,.toast){background:#17323C;border-color:rgb(190 224 232/.3)}
+[data-xmas] dialog{background:#122831}
+[data-xmas] .mini{position:relative;background:linear-gradient(90deg,#0B1D25,#12303A)}

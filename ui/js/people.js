@@ -2,7 +2,7 @@
 import { $, S, icon, save, toast, face, during, dialog } from './ui.js';
 import { account, PRESETS, shrinkPhoto, userProblem, cleanUser } from './account.js';
 import { net } from './net.js';
-import { dayKey, week, spell } from './play.js';
+import { dayKey, week, spell, RANKS, rankOf, badge } from './play.js';
 
 let app;      // what app.js offers: show(id), home(), join(code), inviteCode(), play, open()
 const isOpen = (id) => !$(id).hidden;
@@ -244,10 +244,15 @@ async function loadPlaytime() {
   try { mine = (await account.playtime(me.uid)) || {}; } catch (e) { toast(e.message); }
   drawPlaytime();
   const list = await Promise.all([...account.friends.values()].map(async (f) => ({ f, days: await account.playtime(f.uid).catch(() => null) })));
-  squad = list.filter((x) => x.days).map(({ f, days }) => ({ ...f, sum: week().reduce((a, d) => a + (days[dayKey(d)] || 0), 0) }));
-  drawPlaytime();
+  squad = list.filter((x) => x.days).map(({ f, days }) => ({ ...f, sum: week().reduce((a, d) => a + (days[dayKey(d)] || 0), 0), all: sumOf(days) }));
+  drawPlaytime(); drawRank();
 }
+const sumOf = (days) => Object.values(days).reduce((a, b) => a + b, 0);
 const myDay = (key) => (mine[key] || 0) + (account.pending[key] || 0);
+const myTotal = () => sumOf(mine) + sumOf(account.pending);
+/** Seconds that just moved from this PC to the database. */
+export function counted(day, sec) { mine[day] = (mine[day] || 0) + sec; }
+export const myRank = () => rankOf(myTotal());
 export const myWeek = () => week().reduce((a, d) => a + myDay(dayKey(d)), 0);
 export async function refreshMine() { if (account.me) { mine = (await account.playtime(account.me.uid).catch(() => null)) || mine; } }
 export function forget() { mine = {}; squad = []; rows.clear(); lastSeen.clear(); invited.clear(); }
@@ -266,10 +271,11 @@ export function drawPlaytime() {
   const key = days.map((x) => Math.floor(x.sec / 60)).join() + squad.map((q) => q.uid + q.sum + q.pv).join() + me.name + me.pv;
   if (key === barKey && $('weekBars').childElementCount) return;
   barKey = key;
+  drawRankRow();
   $('weekSum').textContent = spell(total);
   drawBars(days);
   const list = [...squad, { ...me, name: 'You', me: true, sum: total }].sort((a, b) => b.sum - a.sum), top = Math.max(list[0].sum, 60);
-  $('rank').replaceChildren(...list.map((q) => {
+  $('weekRank').replaceChildren(...list.map((q) => {
     const li = el('li'), pic = el('span', 'face'), track = el('span', 'tr'), bar = el('i', q.me ? 'y' : '');
     face(pic, q.me ? me : q, () => { barKey = ''; drawPlaytime(); });
     bar.style.width = `${Math.max(q.sum / top * 100, q.sum ? 2 : 0)}%`;
@@ -278,6 +284,41 @@ export function drawPlaytime() {
     return li;
   }));
 }
+// ---- rank ----------------------------------------------------------------------------------------
+const hours = (sec) => (sec < 36e3 ? spell(sec) : `${Math.floor(sec / 3600)} hours`);
+function toNext(sec) {
+  const next = RANKS[rankOf(sec) + 1];
+  return next ? [hours(next[1] * 3600 - sec), next[0]] : null;
+}
+function drawRankRow() {
+  const sec = myTotal(), r = rankOf(sec), next = toNext(sec);
+  $('playBadge').innerHTML = badge(r); $('playRank').textContent = RANKS[r][0];
+  $('playNext').textContent = next ? `${next[0]} to ${next[1]}` : 'The highest rank';
+}
+export function openRank() { app.show('rank'); drawRank(); loadPlaytime(); }
+function drawRank() {
+  if (!isOpen('rank') || !account.me) return;
+  const sec = myTotal(), r = rankOf(sec), next = toNext(sec);
+  $('rankBadge').innerHTML = badge(r); $('rankName').textContent = RANKS[r][0];
+  $('rankHours').textContent = `${hours(sec)} on playigi.com`;
+  const from = RANKS[r][1] * 3600, to = RANKS[r + 1]?.[1] * 3600;
+  $('rankBar').style.width = `${next ? Math.max((sec - from) / (to - from) * 100, 1.5) : 100}%`;
+  $('rankNext').replaceChildren(...(next ? [el('b', '', next[0]), ` to ${next[1]}`] : ['You reached the highest rank.']));
+  $('ladder').replaceChildren(...RANKS.map(([name, h], i) => {
+    const li = el('li', i === r ? 'cur' : i < r ? 'done' : 'nxt');
+    li.innerHTML = badge(i); li.append(el('b', '', name), el('span', '', h ? `${h} hours` : 'Start'));
+    return li;
+  }));
+  const list = [...squad].sort((a, b) => b.all - a.all);
+  $('rankSquadTitle').hidden = !list.length;
+  $('rankSquad').replaceChildren(...list.map((q) => {
+    const li = el('li'), pic = el('span', 'face'), small = el('small'), k = rankOf(q.all);
+    face(pic, q, drawRank); small.innerHTML = badge(k); small.append(RANKS[k][0]);
+    li.append(pic, el('b', '', q.name), small);
+    return li;
+  }));
+}
+
 function drawBars(days) {
   const max = Math.max(...days.map((x) => x.sec), 60), NS = 'http://www.w3.org/2000/svg';
   const make = (tag, at, text) => { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(at)) n.setAttribute(k, v); if (text != null) n.textContent = text; return n; };
@@ -345,6 +386,7 @@ export function start(offer) {
   $('openProfile').onclick = $('goProfile').onclick = openProfile;
   $('openFriends').onclick = openFriends;
   $('openPlay').onclick = openPlaytime;
+  $('openRank').onclick = openRank;
   $('addFriend').onclick = addBox;
   $('addForm').onsubmit = (e) => { e.preventDefault(); during($('addGo'), sendRequest); };
   $('delAcct').onclick = deleteAccount;

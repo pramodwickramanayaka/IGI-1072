@@ -1,20 +1,21 @@
 # Writes ../database.rules.json. Rules have no functions, so repeated checks are written out here once.
 import json, pathlib
 
-# ---- rooms (the same as in 1.0.0, plus the photo number "pv") ----
+# ---- rooms ----
+SEATS = 10
 S = "root.child('rooms/'+$room+'/seats')"
 def seat(i, f): return f"root.child('rooms/'+$room+'/seats/{i}/{f}').val()"
-def seated(u): return "(" + " || ".join(f"{seat(i,'uid')} === {u}" for i in range(1, 6)) + ")"
+def seated(u): return "(" + " || ".join(f"{seat(i,'uid')} === {u}" for i in range(1, SEATS + 1)) + ")"
 CODE = "$room.length === 8 && $room.matches(/^[A-HJ-NP-Z2-9]+$/)"
-elsewhere = "(" + " && ".join(f"($n === '{i}' || {seat(i,'uid')} !== auth.uid)" for i in range(1, 6)) + ")"
-same = "(" + " || ".join(f"{seat(i,'created')} === newData.child('created').val()" for i in range(1, 6)) + ")"
+elsewhere = "(" + " && ".join(f"($n === '{i}' || {seat(i,'uid')} !== auth.uid)" for i in range(1, SEATS + 1)) + ")"
+same = "(" + " || ".join(f"{seat(i,'created')} === newData.child('created').val()" for i in range(1, SEATS + 1)) + ")"
 free = "(!data.exists() || data.child('seen').val() < now - 600000)"
 leave = "(!newData.exists() && (!data.exists() || data.child('uid').val() === auth.uid))"
 refresh = "(data.child('uid').val() === auth.uid && newData.child('created').val() === data.child('created').val())"
 opening = f"(!{S}.exists() && newData.child('created').val() === now)"
 joining = f"({same} && newData.child('created').val() > now - 43200000)"
 take = f"({free} && {elsewhere} && ({opening} || {joining}))"
-seat_write = f"auth != null && {CODE} && $n.matches(/^[1-5]$/) && ({leave} || (newData.child('uid').val() === auth.uid && ({refresh} || {take})))"
+seat_write = f"auth != null && {CODE} && $n.matches(/^([1-9]|10)$/) && ({leave} || (newData.child('uid').val() === auth.uid && ({refresh} || {take})))"
 msg_write = f"auth != null && ((auth.uid === $to && !newData.exists()) || (!data.exists() && newData.child('f').val() === auth.uid && $to !== auth.uid && {seated('auth.uid')} && {seated('$to')}))"
 
 # ---- accounts ----

@@ -107,4 +107,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A release that was already published by hand, with the installer that was tested, stays as it is.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "$GITHUB_REF_NAME is already published"; exit 0; fi
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "IGI 1072 ${{ steps.v.outputs.v }}" --notes-file CHANGES.md dist/*Setup* dist/*Portable*

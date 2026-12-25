@@ -39,13 +39,12 @@ async function open(args = []) {
 
   // Lets this test look inside the app. An administrator has to allow it on the PC, so it is never possible by accident.
   ps("$k='HKLM:\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments'; New-Item -Path $k -Force | Out-Null; Set-ItemProperty -Path $k -Name 'IGI-1072.exe' -Value '--remote-debugging-port=9222 --use-fake-device-for-media-stream'");
-  const page = await open();
+  let page = await open();
   if (!page) {
     console.log('FAIL the app window did not open. Running:', running(), why.slice(0, 600));
     console.log(ps("Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { $_.CommandLine.Substring(0,[math]::Min(900,$_.CommandLine.Length)) } | Select-Object -First 1"));
     picture('failed'); return end(1);
   }
-  const { errors } = page;
   await page.shown('sign');
   is('opens on the sign-in screen', await page.evaluate(() => document.getElementById('signGo').textContent), 'Sign in');
   await sleep(1500); picture('1-first-start');
@@ -61,14 +60,15 @@ async function open(args = []) {
   is('camera stays closed', await page.evaluate(() => navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'open', (e) => e.name)), (v) => v !== 'open');
 
   // ---- playigi.com detection with real browsers and pages that carry the same titles ----
-  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(`<title>${decodeURIComponent(q.url.slice(1))}</title><h1>test page</h1>`); }).listen(9444);
+  const typed = [];
+  const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html; charset=utf-8'); if (q.url.startsWith('/key')) { typed.push(q.url.slice(5)); return r.end(); } r.end(`<title>${decodeURIComponent(q.url.slice(1))}</title><body style="background:#456;color:#fff"><h1>test page</h1><script>onkeydown=(e)=>fetch('/key?'+e.key);onclick=()=>fetch('/key?click');const c=new AudioContext(),o=c.createOscillator();o.connect(c.destination);o.start()</script>`); }).listen(9444);
   await page.evaluate(() => { window.seen = []; window.__TAURI__.event.listen('play', (e) => window.seen.push(e.payload)); return window.__TAURI__.core.invoke('play_watch', { on: true }); });
   const last = () => page.evaluate(() => window.seen.at(-1) ?? null);
   const front = () => ps("Add-Type 'using System;using System.Text;using System.Runtime.InteropServices;public class F{[DllImport(\"user32.dll\")]public static extern IntPtr GetForegroundWindow();[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern int GetWindowText(IntPtr h,StringBuilder s,int n);public static string T(){var s=new StringBuilder(300);GetWindowText(GetForegroundWindow(),s,300);return s.ToString();}}';[F]::T()");
   const browsers = [['Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'], ['Edge', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe']].filter(([, p]) => fs.existsSync(p));
   for (const [name, exe] of browsers) {
     const show = async (title) => {
-      const c = spawn(exe, [`--user-data-dir=${path.join(process.env.TEMP, `b-${name}`)}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--new-window', `http://127.0.0.1:9444/${encodeURIComponent(title)}`], { detached: true, stdio: 'ignore' }); c.unref();
+      const c = spawn(exe, [`--user-data-dir=${path.join(process.env.TEMP, `b-${name}`)}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--autoplay-policy=no-user-gesture-required', '--new-window', `http://127.0.0.1:9444/${encodeURIComponent(title)}`], { detached: true, stdio: 'ignore' }); c.unref();
       const there = await until(() => front().includes(title.slice(0, 12)), 25000); await sleep(4500);
       console.log(`     in front: ${front()}`);
       return there;
@@ -83,15 +83,81 @@ async function open(args = []) {
     ps(`Get-Process ${path.basename(exe, '.exe')} -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force`);
     is(`${name}: closing the browser ends it`, await until(async () => (await last()) === false, 12000), true);
   }
-  await page.evaluate(() => window.__TAURI__.core.invoke('play_watch', { on: false })); srv.close();
+  await page.evaluate(() => window.__TAURI__.core.invoke('play_watch', { on: false }));
+
+  // ---- on top of the game: overlay, invite card, keys and volume ----
+  const inv = (cmd, args) => page.evaluate(({ cmd, args }) => window.__TAURI__.core.invoke(cmd, args), { cmd, args });
+  const NATIVE = `Add-Type 'using System;using System.Text;using System.Collections.Generic;using System.Runtime.InteropServices;
+public class W{public delegate bool E(IntPtr h,IntPtr l);public struct R{public int l,t,r,b;}public struct P{public int x,y;}
+[DllImport("user32.dll")]static extern bool EnumWindows(E e,IntPtr l);[DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);[DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")]static extern int GetWindowLong(IntPtr h,int i);[DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr h,out R r);[DllImport("user32.dll")]static extern IntPtr WindowFromPoint(P p);
+[DllImport("user32.dll")]static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);[DllImport("user32.dll")]static extern void keybd_event(byte v,byte s,uint f,UIntPtr e);[DllImport("user32.dll")]static extern bool SetProcessDPIAware();
+public static string List(uint pid){SetProcessDPIAware();var s=new StringBuilder();EnumWindows((h,l)=>{uint p;GetWindowThreadProcessId(h,out p);if(p==pid&&IsWindowVisible(h)){R r;GetWindowRect(h,out r);int x=GetWindowLong(h,-20);if(r.r-r.l>50)s.Append((r.r-r.l)+"x"+(r.b-r.t)+"@"+r.l+","+r.t+" top="+((x&8)!=0)+" through="+((x&0x20)!=0)+" nofocus="+((x&0x8000000)!=0)+"; ");}return true;},IntPtr.Zero);return s.ToString();}
+public static uint At(int x,int y){SetProcessDPIAware();uint p;GetWindowThreadProcessId(WindowFromPoint(new P{x=x,y=y}),out p);return p;}
+public static void Click(int x,int y){SetProcessDPIAware();SetCursorPos(x,y);mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);}
+public static void Key(byte v,byte m){if(m!=0)keybd_event(m,0,0,UIntPtr.Zero);keybd_event(v,0,0,UIntPtr.Zero);System.Threading.Thread.Sleep(60);keybd_event(v,0,2,UIntPtr.Zero);if(m!=0)keybd_event(m,0,2,UIntPtr.Zero);}}';`;
+  const win = (code) => execFileSync('powershell', ['-NoProfile', '-Command', '-'], { input: `${NATIVE}\n\n${code}\n`, encoding: 'utf8' }).trim();
+  const mine = () => win("[W]::List((Get-Process 'IGI-1072').Id)");
+  const memory = () => +ps("[math]::Round((Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object PrivateMemorySize64 -Sum).Sum/1MB)");
+  await page.evaluate(() => { window.ev = []; for (const n of ['front', 'hot', 'notice']) window.__TAURI__.event.listen(n, (e) => window.ev.push([n, e.payload])); });
+  const ev = (n) => page.evaluate((x) => window.ev.filter((e) => e[0] === x).map((e) => e[1]), n);
+  const [cname, cexe] = browsers[0] || [];
+  if (cname) {
+    const go = async (title) => { spawn(cexe, [`--user-data-dir=${path.join(process.env.TEMP, `c-${cname}`)}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--autoplay-policy=no-user-gesture-required', '--start-maximized', '--new-window', `http://127.0.0.1:9444/${encodeURIComponent(title)}`], { detached: true, stdio: 'ignore' }).unref(); await until(() => front().includes(title.slice(0, 11)), 25000); await sleep(1500); };
+    await inv('set_hotkeys', { list: [{ id: 'call0', vk: 0x61, mods: 0 }, { id: 'snd-suuu', vk: 0x31, mods: 1 }] });
+    await inv('front_watch', { on: true }); await go('Project IGI');
+    is('the room notices the game', await until(async () => (await ev('front')).at(-1) === true, 6000), true);
+    const before = memory(); await inv('overlay_open', { on: true }); await sleep(2500);
+    is('an empty overlay stays hidden', mine(), (t) => !t.includes('through=True'));
+    const talk = [{ uid: 'a', name: 'Kasun', src: 'avatars/2.svg' }, { uid: 'b', name: 'Nimal', src: 'avatars/3.svg' }], cards = [{ id: '1', kind: 'chat', name: 'Sahan', text: 'Gate eke 2k innawa' }, { id: '2', kind: 'call', name: 'Kasun', src: 'avatars/2.svg', text: 'Enemy!', tone: 'bad' }];
+    await inv('overlay_send', { data: { talk, cards, corner: 'tl' }, show: true }); await sleep(1500); picture('3-overlay');
+    const list = mine(); console.log('     windows:', list);
+    is('the overlay is on top, takes no clicks and no focus', list, (t) => /\d+x\d+@0,0 top=True through=True nofocus=True/.test(t));
+    is('the game keeps the keyboard', front(), (t) => t.startsWith('Project IGI'));
+    is('a click on the overlay reaches the game', win("$p=[W]::At(700,330); (Get-Process -Id $p).ProcessName; [W]::Click(700,330)"), 'chrome'); await sleep(600);
+    is('and the page gets it', typed.includes('click'), true);
+    const over = await attach(9222, 'overlay').catch(() => null); is('the overlay shows two names and a call', over && await over.evaluate(() => `${document.querySelectorAll('#talk li').length} ${document.querySelector('.call strong')?.textContent}`), '2 Enemy!'); over?.close();
+    console.log(`     web engine memory: ${before} MB, with the overlay ${memory()} MB`);
+    await inv('overlay_send', { data: { talk: talk.slice(0, 1), cards: [], corner: 'br' }, show: true }); await inv('overlay_place', { bottom: true }); await sleep(700); is('moves to the bottom', mine(), (t) => !/@0,0 top=True through=True/.test(t) && /through=True/.test(t));
+    await inv('overlay_send', { data: { talk: [], cards: [], corner: 'tl' }, show: false }); await sleep(400); is('and hides again', mine(), (t) => !t.includes('through=True'));
+
+    typed.length = 0; win('[W]::Key(0x61,0); Start-Sleep -m 200; [W]::Key(0x31,0x12); Start-Sleep -m 200; [W]::Key(0x57,0)'); await sleep(700);
+    is('both keys work', (await ev('hot')).join(), 'call0,snd-suuu');
+    is('the game gets only the other keys', typed.filter((k) => k !== 'Alt').join(), 'w');
+
+    const check = path.join(OUT, 'mixcheck.exe'), volume = () => execFileSync(check, ['show'], { encoding: 'utf8' }).trim();
+    if (fs.existsSync(check) && !volume().includes('no browser')) {
+      const v = () => volume().split(' ').slice(1).map(Number); const own = v(); console.log('     browser volume', own.join(' '));
+      await inv('duck', { level: 0.4 }); await sleep(700); is('the game steps back while a friend talks', v().every((x, i) => Math.abs(x - own[i] * 0.4) < 0.02), true);
+      await inv('duck', { level: 1 }); await sleep(700); is('and comes back', v().join(), own.join());
+      await inv('duck', { level: 0.4 }); await sleep(700); ps("Stop-Process -Name 'IGI-1072' -Force"); await sleep(1500); console.log('     after a forced stop', volume());
+      page.close(); page = await open(); await page.shown('sign'); await sleep(1500); is('a forced stop is repaired on the next start', v().join(), own.join());
+      await page.evaluate(() => { window.ev = []; for (const n of ['front', 'hot', 'notice']) window.__TAURI__.event.listen(n, (e) => window.ev.push([n, e.payload])); }); await inv('front_watch', { on: true });
+    } else console.log('SKIP game volume: this machine has no sound output', fs.existsSync(check) ? volume() : 'and no checker');
+
+    await go('Project IGI'); await inv('notice_show', { data: { title: 'Sahan started playing', text: 'In room 7KQ4-MX2P', yes: 'Join', src: 'avatars/4.svg', name: 'Sahan' } });
+    const card = await until(() => attach(9222, 'notice').catch(() => null), 9000); await sleep(1200); picture('4-card');
+    is('the card appears without taking the keyboard', `${front().startsWith('Project IGI')} ${/366x122@/.test(mine())}`, 'true true');
+    if (card) { await card.evaluate(() => { document.getElementById('yes').click(); }).catch(() => {}); card.close(); } await sleep(900);
+    is('Join is passed on and the card closes', `${await ev('notice')} ${/366x122@/.test(mine())}`, 'true false');
+    ps(`Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force`); await sleep(900);
+    typed.length = 0; await page.evaluate(() => { window.ev = []; }); win('[W]::Key(0x61,0)'); await sleep(500); is('away from the game the keys are free', (await ev('hot')).length, 0);
+    await inv('overlay_open', { on: false }); await inv('front_watch', { on: false });
+  }
+  is('the squad card is saved', await inv('save_card', { png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }), (f) => /IGI 1072\\Squad card 1\.png$/.test(f) && fs.existsSync(f));
+  is('anything but a picture is refused', await page.evaluate(() => window.__TAURI__.core.invoke('save_card', { png: 'TVqQ' }).then(() => 'saved', (e) => e)), 'The picture could not be read');
+  srv.close();
 
   // ---- window ----
   await page.evaluate(() => window.__TAURI__.core.invoke('win_mini', { on: true })); await sleep(700);
-  is('mini bar size', await page.evaluate(() => `${innerWidth}x${innerHeight}`), '340x56'); picture('3-mini');
+  is('mini bar size', await page.evaluate(() => `${innerWidth}x${innerHeight}`), '340x56'); picture('5-mini');
   await page.evaluate(() => window.__TAURI__.core.invoke('win_mini', { on: false })); await sleep(700);
-  is('full size again', await page.evaluate(() => `${innerWidth}x${innerHeight}`), '380x620');
+  is('full size again', await page.evaluate(() => `${innerWidth}x${innerHeight}`), '380x660');
   spawn(EXE, [], { stdio: 'ignore' }); await sleep(3000); is('only one copy runs', running(), 1);
-  is('no errors in the page', errors.filter((e) => !/api.github.com|404|403/.test(e)).join(' | '), '');
+  const engine = async (what) => { const t = () => ps("(Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum"); const a = +t(), at = Date.now(); await sleep(8000); console.log(`     web engine, ${what}: ${((+t() - a) / (Date.now() - at) * 1e5).toFixed(1)}% of one processor core`); };
+  await page.evaluate(() => window.__TAURI__.core.invoke('win_show')); await sleep(800); await engine('snow falling in the window in use');
+  spawn('notepad.exe', [], { detached: true, stdio: 'ignore' }).unref(); await sleep(2500); await engine('another window in use'); ps('Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue');
+  is('no errors in the page', page.errors.filter((e) => !/api.github.com|404|403/.test(e)).join(' | '), '');
   const [cpu, mem] = ps("$p=Get-Process 'IGI-1072'; $a=$p.CPU; Start-Sleep 10; $p.Refresh(); \"$([math]::Round(($p.CPU-$a)*10,2)) $([math]::Round($p.WorkingSet64/1MB))\"").split(' ');
   console.log(`     idle: ${cpu}% of one processor core, ${mem} MB for the app itself`);
 

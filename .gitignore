@@ -4,3 +4,4 @@ node_modules/
 tests/pictures/
 dist/
 *.key
+tools/mixcheck/target/

@@ -14,6 +14,17 @@ export const spell = (sec) => {
   return m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`;
 };
 
+// ---- ranks: hours on playigi.com in total --------------------------------------------------------
+export const RANKS = [['Recruit', 0], ['Scout', 5], ['Soldier', 20], ['Sergeant', 50], ['Captain', 100], ['Commander', 200]];
+export const rankOf = (sec) => RANKS.findLastIndex(([, h]) => sec >= h * 3600);
+/** The badge: one to four stripes, then stars. */
+export function badge(r) {
+  const star = 'l2.1 4.4 4.7.6-3.5 3.3.9 4.8-4.2-2.3-4.2 2.3.9-4.8-3.5-3.3 4.7-.6z';
+  const d = r < 4 ? Array.from({ length: r + 1 }, (_, i) => `M4 ${(21 - (3 - r) * 2.2 - i * 4.6).toFixed(1)}l8-5.2 8 5.2`).join('')
+    : r === 4 ? 'M12 2.8l2.7 5.7 6.1.8-4.5 4.3 1.2 6.2L12 16.8l-5.5 3 1.2-6.2L3.2 9.3l6.1-.8z' : `M12 .8${star}`;
+  return `<svg class="chv" viewBox="0 0 24 24" role="img" aria-label="${RANKS[r][0]}"><path${r > 3 ? ' class="st"' : ''} d="${d}"/>${r > 4 ? '<path d="M6 18h12M8 22h8"/>' : ''}</svg>`;
+}
+
 export class Play {
   front = false;
   seconds = 0; // this session

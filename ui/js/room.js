@@ -1,9 +1,10 @@
-// Rooms: five seats per room, presence, and passing connection messages.
+// Rooms: up to ten seats per room, presence, and passing connection messages.
 import { fb, net, within, denied, explain, AppError } from './net.js';
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 characters, none that look alike
 const HOURS_12 = 12 * 3600e3;
 const STALE = 10 * 60e3;
+export const SEATS = 10;
 
 export const cleanCode = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
 export const showCode = (c) => (c.length > 4 ? `${c.slice(0, 4)}-${c.slice(4)}` : c);
@@ -19,6 +20,7 @@ export class Rooms {
   seat = 0;
   seats = [];
   online = false;
+  size = 5;
   #subs = [];
   #unwatch = null;
   #busy = false;
@@ -38,7 +40,11 @@ export class Rooms {
   #path(p) { return net.at(`rooms/${this.code}/${p}`); }
 
   async config() {
-    try { return (await net.get('config', 6000)) || {}; } catch { return {}; }
+    let c = {};
+    try { c = (await net.get('config', 6000)) || {}; } catch { /* use what is built in */ }
+    // The database says how many seats its rules allow. Without an answer it is the five that every version knows.
+    this.size = Math.min(SEATS, Math.max(5, c.seats | 0));
+    return c;
   }
 
   async #readSeats() {
@@ -99,7 +105,7 @@ export class Rooms {
     const mine = seats.find((s) => s.uid === this.uid);
     const taken = new Map(seats.map((s) => [s.n, s]));
     const cutoff = net.now() - STALE;
-    const order = mine ? [mine.n] : [...new Set([this.seat || 1, 1, 2, 3, 4, 5])].filter((n) => !taken.has(n)).concat(seats.filter((s) => s.seen < cutoff).map((s) => s.n));
+    const order = mine ? [mine.n] : [...new Set([this.seat || 1, ...Array.from({ length: this.size }, (_, i) => i + 1)])].filter((n) => !taken.has(n)).concat(seats.filter((s) => s.seen < cutoff).map((s) => s.n));
     let refused = null;
     for (const n of order) {
       const seat = this.#path(`seats/${n}`);
@@ -119,7 +125,7 @@ export class Rooms {
       }
     }
     if (refused && !seats.length) throw refused;
-    throw new AppError('full', 'This room is full. A room holds five players.');
+    throw new AppError('full', `This room is full. It holds ${this.size} players.`);
   }
 
   #watchSeats() {

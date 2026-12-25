@@ -93,8 +93,10 @@ class Account {
   #game = null;
   #room = null;
   #told = null; // what friends were last told
-  /** Filled in by the interface: changed(), invite({ uid, name, code }), pending(days), ended(reason). */
-  on = { changed() {}, invite() {}, pending() {}, ended() {} };
+  #since = 0;
+  #said = new Map(); // friend -> when "started playing" was last shown
+  /** Filled in by the interface: changed(), invite({ uid, name, code }), started(friend), pending(days), counted(day, seconds), ended(reason). */
+  on = { changed() {}, invite() {}, started() {}, pending() {}, counted() {}, ended() {} };
 
   constructor() { net.watch((up) => { if (up && this.me) { this.#announce(true); this.flush(); } else this.on.changed(); }); }
 
@@ -185,7 +187,7 @@ class Account {
     this.#listen();
     this.#announce(true);
     this.flush();
-    this.#tidy();
+    this.#since = Date.now();
     this.on.changed();
   }
 
@@ -222,9 +224,10 @@ class Account {
           this.on.changed();
         }, () => {}),
         fb.onValue(net.at(`presence/${uid}`), (s) => {
-          const p = s.val();
+          const p = s.val(), was = f.game;
           Object.assign(f, { on: !!p, game: p?.game || 0, room: p?.room || '' });
           this.on.changed();
+          if (!was && f.game) this.#started(f);
         }, () => {}),
       ]);
     }
@@ -248,6 +251,13 @@ class Account {
       fb.remove(net.at(`invites/${this.me.uid}/${uid}`)).catch(() => {});
       if (net.now() - i.at < 3 * 60e3 && this.friends.has(uid)) this.on.invite({ uid, name: this.friends.get(uid).name || 'A friend', code: i.code });
     }
+  }
+
+  /** Not for friends who were already playing when this app opened, and at most once in 30 minutes each. */
+  #started(f) {
+    if (Date.now() - this.#since < 15e3 || net.now() - f.game > 3 * 60e3 || Date.now() - (this.#said.get(f.uid) || 0) < 30 * 60e3) return;
+    this.#said.set(f.uid, Date.now());
+    this.on.started(f);
   }
 
   // ---- what friends see ----------------------------------------------------------------------
@@ -278,7 +288,7 @@ class Account {
       const whole = Math.floor(sec);
       if (!whole) continue;
       this.pending[day] -= whole;
-      try { await within(fb.set(net.at(`playtime/${this.me.uid}/${day}`), fb.increment(whole))); } catch (e) { if (!denied(e)) this.pending[day] = (this.pending[day] || 0) + whole; }
+      try { await within(fb.set(net.at(`playtime/${this.me.uid}/${day}`), fb.increment(whole))); this.on.counted(day, whole); } catch (e) { if (!denied(e)) this.pending[day] = (this.pending[day] || 0) + whole; }
       if (day !== dayKey() && this.pending[day] < 1) delete this.pending[day];
     }
     this.flushing = false;
@@ -288,13 +298,6 @@ class Account {
   /** Days and seconds. Null means this friend keeps it private. */
   async playtime(uid) {
     try { return (await net.get(`playtime/${uid}`)) || {}; } catch (e) { if (denied(e)) return null; throw explain(e); }
-  }
-
-  /** Play time older than 60 days is deleted. */
-  async #tidy() {
-    const all = await this.playtime(this.me.uid).catch(() => null);
-    const old = dayKey(new Date(Date.now() - 60 * 864e5));
-    for (const day of Object.keys(all || {})) if (day < old) fb.remove(net.at(`playtime/${this.me.uid}/${day}`)).catch(() => {});
   }
 
   // ---- changes -------------------------------------------------------------------------------

@@ -12,11 +12,15 @@ export const listen = (name, fn) => T?.event.listen(name, (e) => fn(e.payload));
 
 // ---- saved settings, on this PC only -----------------------------------------------------------
 export const S = {
-  name: '', last: '', consent: false, mic: '', spk: '', ns: true, ec: true, agc: true, tones: true, ptt: false,
+  name: '', last: '', consent: false, mic: '', spk: '', noise: 'ai', voice: 'normal', ec: true, agc: true, tones: true, ptt: false,
   pttKey: null, muteKey: null, saver: true, relay: false, light: false, volumes: {},
   guest: false, me: null, keep: true, play: null, open: true, pending: {},
+  overlay: true, corner: 'tl', duck: true, duckTo: 40, notify: true, keys: {}, calls: {}, callVoice: true, soundVol: 70, xmas: true,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('igi1072') || '{}')); } catch { /* start fresh */ }
+if (S.ns === false) S.noise = 'off'; // the old switch
+delete S.ns;
+S.voice = 'normal'; // an effect never comes back by surprise
 export const save = () => { try { localStorage.setItem('igi1072', JSON.stringify(S)); } catch { /* not vital */ } };
 
 // ---- short messages ----------------------------------------------------------------------------

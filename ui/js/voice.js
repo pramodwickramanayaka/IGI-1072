@@ -32,6 +32,7 @@ class Peer {
   muted = false;
   deafened = false;
   game = undefined; // when their game started, null when not playing, undefined when they don't share it
+  rank = -1;
   stats = { rtt: null, loss: 0, jitter: null, up: 0, down: 0, path: '', proto: '' };
   heard = 0;
   gen = 0;
@@ -176,11 +177,11 @@ class Peer {
 
   // ---- quality -------------------------------------------------------------------------------
 
-  get effective() { return Math.max(this.want, this.theirWant, this.mesh.saver ? 1 : 0); }
+  get effective() { return Math.max(this.want, this.theirWant, this.mesh.thrifty ? 1 : 0); }
 
   tell() {
     if (this.ctl?.readyState !== 'open') return;
-    this.ctl.send(JSON.stringify({ t: 'state', w: Math.max(this.want, this.mesh.saver ? 1 : 0), m: this.mesh.muted, d: this.mesh.deafened, ...(this.mesh.game !== undefined && { g: this.mesh.game == null ? -1 : Math.round((now() - this.mesh.game) / 1000) }) }));
+    this.ctl.send(JSON.stringify({ t: 'state', w: Math.max(this.want, this.mesh.thrifty ? 1 : 0), m: this.mesh.muted, d: this.mesh.deafened, ...(this.mesh.game !== undefined && { g: this.mesh.game == null ? -1 : Math.round((now() - this.mesh.game) / 1000) }), ...(this.mesh.rank >= 0 && { r: this.mesh.rank }) }));
   }
 
   hear(m) {
@@ -188,8 +189,10 @@ class Peer {
     else if (m.t === 'state') {
       this.theirWant = Math.min(2, Math.max(0, m.w | 0)); this.muted = !!m.m; this.deafened = !!m.d;
       this.game = typeof m.g !== 'number' ? undefined : m.g < 0 ? null : now() - m.g * 1000;
+      this.rank = Number.isInteger(m.r) && m.r >= 0 && m.r < 6 ? m.r : -1;
       this.apply(); this.mesh.on.change();
-    } else if (m.t === 'bye') this.mesh.on.bye(this.uid);
+    } else if (m.t === 'bye') this.mesh.on.bye(this.uid, this.sid);
+    else this.mesh.on.extra(this.uid, m); // chat, calls, sounds and reactions
   }
 
   apply() {
@@ -231,6 +234,7 @@ class Peer {
     const inb = find('inbound-rtp'), out = find('outbound-rtp'), far = find('remote-inbound-rtp');
     // Counters cover the encrypted packets. The IP and UDP headers around each one are added here.
     const head = (local?.address || '').includes(':') ? 48 : 28;
+    this.mesh.own = find('media-source')?.audioLevel ?? this.mesh.own;
     const t = { at: now(), up: (tr?.bytesSent || 0) + (tr?.packetsSent || 0) * head, down: (tr?.bytesReceived || 0) + (tr?.packetsReceived || 0) * head,
       lost: inb?.packetsLost || 0, got: inb?.packetsReceived || 0, sent: out?.packetsSent || 0 };
     const l = this.last || { at: this.connectedAt || t.at - 2000, up: 0, down: 0, lost: 0, got: 0, sent: 0 };
@@ -316,9 +320,26 @@ export class Mesh {
   muted = false;
   deafened = false;
   game = undefined; // same meaning as in Peer
+  rank = -1;
+  own = 0; // this player's own loudness, read every two seconds
+  crowded = false;
   speaker = '';
 
-  /** on: change(), bye(uid). send(to, sid, message) passes a message through Firebase. */
+  /** In a big room everyone sends the lighter stream, because the same voice goes to each player separately. */
+  get thrifty() { return this.saver || this.crowded; }
+  #count() {
+    const was = this.crowded;
+    this.crowded = this.peers.size > (was ? 4 : 5);
+    if (was !== this.crowded && !this.saver) this.peers.forEach((p) => { p.tell(); p.apply(); });
+  }
+
+  /** Sends a room message to everyone who is connected. */
+  broadcast(m) {
+    const text = JSON.stringify(m);
+    this.peers.forEach((p) => { if (p.ctl?.readyState === 'open') { try { p.ctl.send(text); } catch { /* the link is closing */ } } });
+  }
+
+  /** on: change(), bye(uid), extra(uid, message). send(to, sid, message) passes a message through Firebase. */
   constructor({ me, on, send }) {
     this.me = me; this.on = on; this.send = send;
     this.timers = [
@@ -339,10 +360,11 @@ export class Mesh {
     const n = new Peer(this, uid, sid);
     if (p) n.volume = p.volume;
     this.peers.set(uid, n);
+    this.#count();
     return n;
   }
 
-  remove(uid) { this.peers.get(uid)?.destroy(); this.peers.delete(uid); }
+  remove(uid) { this.peers.get(uid)?.destroy(); this.peers.delete(uid); this.#count(); }
 
   message(from, sid, msg) { this.add(from, sid).receive(msg); }
 
@@ -358,6 +380,8 @@ export class Mesh {
     this.game = at;
     this.peers.forEach((p) => p.tell());
   }
+
+  setRank(r) { if (r === this.rank) return; this.rank = r; this.peers.forEach((p) => p.tell()); }
 
   setSpeaker(id) {
     this.speaker = id;

@@ -1,6 +1,6 @@
 [package]
 name = "igi-1072"
-version = "1.1.0"
+version = "1.2.0"
 description = "IGI 1072 voice comms"
 authors = ["VYROX Team"]
 edition = "2021"
@@ -15,13 +15,15 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "image-png", "custom-protocol"] }
 tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "0.23"
 sha2 = "0.10"
 ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation","Win32_System_Com","Win32_System_Com_Urlmon","Win32_System_Registry","Win32_System_SystemInformation","Win32_System_Threading","Win32_UI_Input_KeyboardAndMouse","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation","Win32_Graphics_Gdi","Win32_Media_Audio","Win32_Security","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_System_Variant","Win32_UI_HiDpi","Win32_System_Com_Urlmon","Win32_System_Registry","Win32_System_SystemInformation","Win32_System_Threading","Win32_UI_Input_KeyboardAndMouse","Win32_UI_Shell","Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 ed25519-dalek = { version = "2" }

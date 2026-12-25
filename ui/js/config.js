@@ -1,6 +1,6 @@
 // Public settings. The Firebase key only names the project; the database rules protect the data.
 export const CONFIG = {
-  version: '1.1.0',
+  version: '1.2.0',
   repo: 'pramodwickramanayaka/IGI-1072',
   firebase: {
     apiKey: 'AIzaSyDGF0eS5sCs57Zcf2YdvYjN4SJKLaNwLic',

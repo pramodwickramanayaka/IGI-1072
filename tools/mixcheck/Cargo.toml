@@ -1,0 +1,9 @@
+[package]
+name = "mixcheck"
+version = "0.1.0"
+edition = "2021"
+[workspace]
+[dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation","Win32_Media_Audio","Win32_Security","Win32_System_Com","Win32_System_Com_StructuredStorage","Win32_System_Variant","Win32_System_Threading"] }
+[profile.release]
+panic = "abort"

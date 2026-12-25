@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "extra",
+  "description": "The overlay and the invite card may only listen for what the main window sends them.",
+  "windows": ["overlay", "notice"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

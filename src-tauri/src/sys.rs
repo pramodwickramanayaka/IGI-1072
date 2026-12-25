@@ -2,21 +2,27 @@
 #[cfg(windows)]
 mod imp {
     use windows::{
-        core::{w, PCWSTR, PWSTR},
+        core::{w, PCWSTR},
         Win32::{
-            Foundation::{CloseHandle, ERROR_SUCCESS},
+            Foundation::{ERROR_SUCCESS, HWND},
+            Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY},
             System::{
                 Com::Urlmon::URLDownloadToFileW,
                 Registry::{RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_SZ},
                 SystemInformation::GetTickCount,
-                Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION},
             },
             UI::{
-                Input::KeyboardAndMouse::{GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO},
+                HiDpi::GetDpiForMonitor,
+                HiDpi::MDT_EFFECTIVE_DPI,
+                Input::KeyboardAndMouse::{
+                    GetAsyncKeyState, GetLastInputInfo, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, LASTINPUTINFO, MOD_ALT,
+                    MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
+                },
                 Shell::ShellExecuteW,
                 WindowsAndMessaging::{
                     GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, MessageBoxW, IDOK, MB_ICONERROR, MB_ICONINFORMATION,
-                    MB_OK, MB_OKCANCEL, SW_SHOWNORMAL,
+                    MB_OK, MB_OKCANCEL, SW_SHOWNORMAL, PeekMessageW, SetWindowPos, HWND_TOPMOST, MSG, PM_REMOVE, SWP_NOACTIVATE,
+                    SWP_SHOWWINDOW, ShowWindow, SW_HIDE, WM_HOTKEY,
                 },
             },
         },
@@ -42,17 +48,71 @@ mod imp {
             }
             let mut pid = 0;
             GetWindowThreadProcessId(win, Some(&mut pid));
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-            let mut buf = [0u16; 1024];
-            let mut len = buf.len() as u32;
-            let named = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
-            let _ = CloseHandle(process);
-            named.ok()?;
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            let name = crate::mixer::program(pid)?;
             let mut title = [0u16; 512];
             let n = GetWindowTextW(win, &mut title).max(0) as usize;
-            Some((path.rsplit('\\').next()?.to_string(), String::from_utf16_lossy(&title[..n])))
+            Some((name, String::from_utf16_lossy(&title[..n])))
         }
+    }
+
+    // ---- keys taken from the game while it is in front -------------------------------------------
+    pub fn hotkey_take(id: i32, mods: u32, vk: u32) -> bool {
+        let mut m = MOD_NOREPEAT;
+        for (bit, flag) in [(1, MOD_ALT), (2, MOD_CONTROL), (4, MOD_SHIFT)] {
+            if mods & bit != 0 {
+                m = HOT_KEY_MODIFIERS(m.0 | flag.0);
+            }
+        }
+        unsafe { RegisterHotKey(None, id, m, vk).is_ok() }
+    }
+    pub fn hotkey_free(id: i32) {
+        let _ = unsafe { UnregisterHotKey(None, id) };
+    }
+    /// The next key pressed, on the thread that took it.
+    pub fn hotkey_next() -> Option<i32> {
+        let mut m = MSG::default();
+        unsafe { PeekMessageW(&mut m, None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE).as_bool().then_some(m.wParam.0 as i32) }
+    }
+
+    // ---- windows that never take the focus --------------------------------------------------------
+    /// The screen with the window that is in front: its whole area, the area without the taskbar, and its scale.
+    fn screen() -> Option<([i32; 4], [i32; 4], f64)> {
+        unsafe {
+            let m = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
+            let mut i = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+            if !GetMonitorInfoW(m, &mut i).as_bool() {
+                return None;
+            }
+            let (mut x, mut y) = (96, 96);
+            let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+            let r = |r: windows::Win32::Foundation::RECT| [r.left, r.top, r.right, r.bottom];
+            Some((r(i.rcMonitor), r(i.rcWork), x as f64 / 96.0))
+        }
+    }
+    fn show_at(w: &tauri::WebviewWindow, x: i32, y: i32, cx: i32, cy: i32) {
+        if let Ok(h) = w.hwnd() {
+            unsafe {
+                let _ = SetWindowPos(HWND(h.0), Some(HWND_TOPMOST), x, y, cx, cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            }
+        }
+    }
+    pub fn hide(w: &tauri::WebviewWindow) {
+        if let Ok(h) = w.hwnd() {
+            unsafe {
+                let _ = ShowWindow(HWND(h.0), SW_HIDE);
+            }
+        }
+    }
+    /// Across the whole screen the game is on, at the top or the bottom.
+    pub fn show_strip(w: &tauri::WebviewWindow, height: f64, bottom: bool) {
+        let Some((all, _, scale)) = screen() else { return };
+        let h = ((height * scale) as i32).min((all[3] - all[1]) / 2);
+        show_at(w, all[0], if bottom { all[3] - h } else { all[1] }, all[2] - all[0], h);
+    }
+    pub fn show_corner(w: &tauri::WebviewWindow, size: (f64, f64)) {
+        let Some((_, area, scale)) = screen() else { return };
+        let (cx, cy, gap) = ((size.0 * scale) as i32, (size.1 * scale) as i32, (16.0 * scale) as i32);
+        show_at(w, area[2] - cx - gap, area[3] - cy - gap, cx, cy);
     }
 
     /// Seconds since the keyboard or mouse was last used.
@@ -147,6 +207,31 @@ mod imp {
     }
     pub fn idle_seconds() -> u32 {
         0
+    }
+    pub fn hotkey_take(_: i32, _: u32, _: u32) -> bool {
+        false
+    }
+    pub fn hotkey_free(_: i32) {}
+    pub fn hotkey_next() -> Option<i32> {
+        None
+    }
+    pub fn show_strip(w: &tauri::WebviewWindow, height: f64, bottom: bool) {
+        if let Ok(Some(m)) = w.primary_monitor() {
+            let s = m.size();
+            let _ = w.set_size(tauri::PhysicalSize::new(s.width, height as u32));
+            let _ = w.set_position(tauri::PhysicalPosition::new(0, if bottom { s.height as i32 - height as i32 } else { 0 }));
+        }
+        let _ = w.show();
+    }
+    pub fn hide(w: &tauri::WebviewWindow) {
+        let _ = w.hide();
+    }
+    pub fn show_corner(w: &tauri::WebviewWindow, size: (f64, f64)) {
+        if let Ok(Some(m)) = w.primary_monitor() {
+            let s = m.size();
+            let _ = w.set_position(tauri::PhysicalPosition::new(s.width as i32 - size.0 as i32 - 16, s.height as i32 - size.1 as i32 - 16));
+        }
+        let _ = w.show();
     }
     pub fn download(_: &str, _: &std::path::Path) -> Result<(), String> {
         Err("not on this system".into())

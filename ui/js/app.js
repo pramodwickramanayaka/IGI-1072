@@ -1,11 +1,15 @@
 import { CONFIG } from './config.js';
-import { Rooms, cleanCode, showCode, validCode } from './room.js';
+import { Rooms, SEATS, cleanCode, showCode, validCode } from './room.js';
 import { Mesh, LEVELS } from './voice.js';
 import { $, icon, T, call, quiet, listen, S, save, toast, face, dialog } from './ui.js';
 import { net } from './net.js';
-import { account } from './account.js';
-import { Play, spell } from './play.js';
+import { account, photoOf } from './account.js';
+import { Play, spell, badge as rankBadge } from './play.js';
+import { Mic } from './mic.js';
+import { stage } from './stage.js';
+import { drawCard } from './card.js';
 import * as people from './people.js';
+import * as fun from './fun.js';
 
 // ---- state -------------------------------------------------------------------------------------
 let mesh = null, mic = null, muted = false, deafened = false, pttDown = false, pttTimer = 0;
@@ -35,13 +39,17 @@ const sharing = () => (account.me ? account.me.show : S.play === true);
 function shareGame() {
   const now = sharing() ? (play.playing() ? play.elapsed() : null) : undefined;
   mesh?.setGame(now);
+  mesh?.setRank(sharing() && account.me ? people.myRank() : -1);
   account.setGame(now ?? null);
 }
-let watched = null;
+let watched = null, nearby = null;
 /** The Windows shell looks at the front window only while this is on. */
 function watchGame() {
   const on = sharing() && !!(account.me || mesh);
   if (on !== watched) { watched = on; quiet('play_watch', { on }); if (!on) play.stop(); }
+  // In a room, the game being in front also brings up the overlay, lowers its sound and turns the keys on.
+  const near = !!mesh;
+  if (near !== nearby) { nearby = near; quiet('front_watch', { on: near }); if (!near) stage.setFront(false); }
   shareGame();
 }
 const myName = () => account.me?.name || S.name;
@@ -49,23 +57,14 @@ const myself = () => ({ name: myName(), pv: account.me?.pv || 0 });
 
 // ---- microphone --------------------------------------------------------------------------------
 async function openMic() {
-  const want = {
-    channelCount: 1, echoCancellation: S.ec, noiseSuppression: S.ns, autoGainControl: S.agc,
-    ...(S.mic && { deviceId: { exact: S.mic } }),
-  };
-  let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: want }); } catch (e) {
-    if (!S.mic || !['OverconstrainedError', 'NotFoundError'].includes(e.name)) throw e;
-    delete want.deviceId; // the saved microphone is unplugged, so use the Windows default
-    stream = await navigator.mediaDevices.getUserMedia({ audio: want });
-  }
-  const old = mic;
-  mic = { stream, track: stream.getAudioTracks()[0] };
-  mic.track.onended = () => { if (mesh) reopenMic('Your microphone was unplugged. Using the Windows default.'); };
+  const next = await Mic.open(), old = mic;
+  mic = next;
+  mic.onended(() => { if (mesh) reopenMic('Your microphone was unplugged. Using the Windows default.'); });
   gate();
-  mesh?.setTrack(mic.track, stream);
+  mesh?.setTrack(mic.track, mic.stream);
   meter.attach();
-  old?.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  old?.close();
+  if (mic.failed) toast('AI noise cancel could not start on this PC. Using the standard one.');
   listDevices();
 }
 
@@ -76,9 +75,12 @@ async function reopenMic(note) {
 
 function closeMic() {
   meter.detach();
-  mic?.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  mic?.close();
   mic = null;
 }
+
+/** After a change to noise cancel or the voice effect. */
+function retuneMic() { if (mic && !mic.update()) reopenMic(); if (test) { stopTest(); startTest(); } if (mesh) paint(); }
 
 function micError(e) {
   if (e.name === 'NotAllowedError') { $('micHelp').hidden = !T; return 'Windows is blocking the microphone. Allow microphone access for desktop apps, then try again.'; }
@@ -88,7 +90,7 @@ function micError(e) {
 }
 
 const talking = () => !muted && !deafened && (!S.ptt || pttDown);
-function gate() { if (mic) mic.track.enabled = talking(); }
+function gate() { mic?.enable(talking()); }
 
 /** Your own level. Runs only while the window can be seen. */
 const meter = {
@@ -170,14 +172,14 @@ async function enter(kind) {
     mesh = new Mesh({
       me: rooms.uid,
       send: (to, sid, m) => rooms.send(to, sid, m),
-      on: { change: paint, bye: onBye },
+      on: { change: paint, bye: onBye, extra: fun.heard },
     });
     Object.assign(mesh, { ice, saver: S.saver, relayOnly: S.relay && relayReady, speaker: S.spk });
     mesh.setTrack(mic.track, mic.stream);
     S.last = await (kind === 'join' ? rooms.join(code, myself()) : rooms.create(myself()));
     save(); say('');
-    keys(true);
-    watchGame(); shareRoom();
+    keys(true); fun.reset(); trip = new Trip();
+    watchGame(); shareRoom(); stage.setRoom(true);
     show('room');
     paint();
     return rooms.code;
@@ -190,10 +192,10 @@ async function enter(kind) {
 
 async function leaveRoom(moved = false) {
   if (!mesh) return;
-  const m = mesh;
-  mesh = null;
+  const m = mesh, was = trip;
+  mesh = null; trip = null;
   keys(false);
-  m.close();
+  m.close(); stage.setRoom(false); fun.reset();
   closeMic(); // releases the microphone straight away
   players.clear();
   if (mini) setMini(false);
@@ -201,9 +203,33 @@ async function leaveRoom(moved = false) {
   say('');
   paint();
   account.setRoom(null); watchGame();
+  if (was?.worth) { lastTrip = was; toast('Your squad card is ready.', { label: 'View', run: viewCard }); }
   await rooms.leave(moved);
   installWhenQuiet();
 }
+
+// ---- the squad card: who was there, for how long, and who talked ------------------------------------
+class Trip {
+  start = Date.now(); together = 0; people = new Map();
+  one(uid, who) { let p = this.people.get(uid); if (!p) this.people.set(uid, p = { uid, secs: 0, talk: 0 }); p.name = who.name || p.name; p.pv = who.pv || 0; return p; }
+  tick(sec) {
+    const me = this.one(rooms.uid, myself());
+    me.secs += sec;
+    if (talking() && mesh.own > 0.012) me.talk += sec;
+    let others = 0;
+    for (const [uid, p] of players) if (mesh.peers.get(uid)?.up) { this.one(uid, p).secs += sec; others++; }
+    if (others) this.together += sec;
+  }
+  get worth() { return this.together >= (window.igi?.minTrip ?? 600); }
+}
+let trip = null, lastTrip = null;
+async function viewCard() {
+  if (!lastTrip) return;
+  show('card');
+  const list = [...lastTrip.people.values()].filter((p) => p.secs >= 20).map((p) => ({ ...p, src: photoOf(p.uid, p.pv) }));
+  $('cardPic').src = URL.createObjectURL(cardFile = await drawCard({ when: new Date(lastTrip.start), together: lastTrip.together, people: list }));
+}
+let cardFile = null;
 
 /** Friends get a Join button only when the player allows it. */
 function shareRoom() { account.setRoom(mesh && rooms.code && S.open ? rooms.code : null); }
@@ -229,21 +255,23 @@ function onSeats(list) {
     seen.add(s.uid);
     const known = players.get(s.uid);
     const peer = mesh.add(s.uid, s.sid);
-    if (!known) { peer.setVolume(S.volumes[s.uid] ?? 1); tone(true); }
+    if (!known) { peer.setVolume(S.volumes[s.uid] ?? 1); tone(true); fun.note(`${String(s.name).slice(0, 16)} joined`); }
     players.set(s.uid, { n: s.n, name: String(s.name).slice(0, 16), sid: s.sid, pv: s.pv || 0, gone: 0 });
   }
   for (const [uid, p] of players) if (!seen.has(uid) && !p.gone) p.gone = performance.now();
   paint();
 }
 
-function onBye(uid) {
-  const p = players.get(uid);
-  if (p) goodbye.set(uid, p.sid);
-  drop(uid);
+/** sid names the sign-in that said goodbye. The same player may already be back from another PC. */
+function onBye(uid, sid) {
+  goodbye.set(uid, sid);
+  if (players.get(uid)?.sid === sid) drop(uid);
 }
 
 function drop(uid) {
-  if (!players.delete(uid)) return;
+  const p = players.get(uid);
+  if (!p) return;
+  players.delete(uid); stage.gone(uid); fun.note(`${p.name} left`);
   mesh?.remove(uid);
   tone(false);
   paint();
@@ -267,6 +295,8 @@ function setTalk(down) {
 function keys(on) {
   if (!on) { clearTimeout(pttTimer); pttDown = false; }
   quiet('set_keys', { ptt: on && S.ptt ? S.pttKey?.vk || 0 : 0, mute: on ? S.muteKey?.vk || 0 : 0 });
+  const list = on ? Object.keys(fun.KEYS).concat(Object.keys(S.keys).filter((k) => !(k in fun.KEYS))).map((id) => ({ id, key: fun.keyFor(id) })).filter((x) => x.key).map(({ id, key }) => ({ id, vk: key.vk, mods: key.mods || 0 })) : [];
+  quiet('set_hotkeys', { list });
 }
 
 const tone = (up) => { if (mesh && !deafened) chime(...(up ? [440, 659] : [587, 392])); };
@@ -283,20 +313,25 @@ function chime(from, to) {
 }
 
 // ---- drawing -----------------------------------------------------------------------------------
-const SUBS = { settings: 'Settings', diag: 'Connection details', profile: 'Your profile', friends: 'Friends', playtime: 'Play time' };
+const SUBS = { settings: 'Settings', diag: 'Connection details', profile: 'Your profile', friends: 'Friends', playtime: 'Play time', chat: 'Room chat', sounds: 'Sounds', calls: 'Quick calls', ingame: 'In game', rank: 'Your rank', card: 'Squad card' };
+let trail = []; // the screens to step back through
 function show(id) {
   for (const s of ['sign', 'start', 'room', ...Object.keys(SUBS)]) $(s).hidden = s !== id;
   const sub = !!SUBS[id];
+  if (!sub) trail = []; else if (trail.includes(id)) trail.length = trail.indexOf(id) + 1; else trail.push(id);
+  $('shell').dataset.on = id;
   $('back').hidden = !sub;
   $('openSettings').hidden = sub;
   $('toMini').hidden = id !== 'room';
   $('openProfile').hidden = !account.me || id === 'profile';
   $('barTitle').innerHTML = sub ? `<b>${SUBS[id]}</b>` : 'IGI&nbsp;<b>1072</b>';
-  if (id !== 'settings') stopTest();
+  if (id !== 'ingame') stopTest();
   if (id === 'start') $('rejoin').hidden = !S.last || !(($('rejoin').textContent = `Rejoin ${showCode(S.last)}`));
   if (id === 'diag') drawDiag();
+  if (id === 'sounds' || id === 'calls') fun.drawKeys();
   lobby();
 }
+function goBack() { trail.pop(); const last = trail.at(-1); if (last) show(last); else home(); }
 /** The screen to return to. */
 const home = () => show(mesh ? 'room' : account.me || S.guest ? 'start' : 'sign');
 
@@ -304,23 +339,32 @@ function lobby() {
   const { me } = account;
   if (me) face($('openProfile').firstElementChild, me, lobby);
   $('nameRow').hidden = !!me; $('tiles').hidden = !me; $('toSign').hidden = !!me;
-  if (!me) return;
+  if (!me) { $('nowPlaying').hidden = true; return; }
   const on = [...account.friends.values()].filter((f) => f.on), playing = on.filter((f) => f.game).length, asks = account.requests.size;
   $('tileFriends').textContent = asks ? `${asks} request${asks > 1 ? 's' : ''}` : playing ? `${playing} playing` : on.length ? `${on.length} online` : account.friends.size ? 'None online' : 'Add friends';
   $('tileFriends').classList.toggle('hot', !!(asks || playing));
   $('tilePlay').textContent = me.show ? spell(people.myWeek()) : 'Off';
+  // Friends in one room, so a single click joins them.
+  const byRoom = Map.groupBy(on.filter((f) => f.room), (f) => f.room), [code, list] = [...byRoom].sort((a, b) => b[1].length - a[1].length)[0] || [];
+  $('nowPlaying').hidden = !list || !!mesh;
+  if (!list) return;
+  $('nowFaces').replaceChildren(...list.slice(0, 3).map((f) => { const li = document.createElement('li'); li.className = 'face'; face(li, f, lobby); return li; }));
+  $('nowWho').textContent = list.length === 1 ? `${list[0].name} is in a room` : list.length === 2 ? `${list[0].name} and ${list[1].name}` : `${list.length} friends in a room`;
+  $('nowWhere').textContent = list.some((f) => f.game) ? 'Playing now' : 'Not playing yet';
+  $('nowJoin').onclick = () => joinFriend(code);
 }
 
 function say(text, bad = false) { $('startMsg').textContent = text; $('startMsg').classList.toggle('bad', bad); }
 
 function buildStrips() {
-  for (let n = 1; n <= 5; n++) {
+  for (let n = 1; n <= SEATS; n++) {
     const li = document.createElement('li');
-    li.className = 'strip empty';
-    li.innerHTML = `<span class="ph"><span class="face"></span><em>${n}</em></span><div class="who"><b></b><small></small></div><canvas width="184" height="64"></canvas><i class="ping"></i><i class="trk"></i><input class="vol" type="range" min="0" max="200" step="5" hidden><span class="pct"></span><button class="add" hidden aria-label="Invite a friend"></button>`;
+    li.className = 'tile empty';
+    li.innerHTML = '<span class="ph"><span class="face"></span></span><div class="who"><b></b><small></small><canvas width="156" height="28"></canvas></div><i class="trk"></i><input class="vol" type="range" min="0" max="200" step="5" hidden><span class="pct"></span><button class="more" hidden></button><button class="add" hidden aria-label="Invite a friend"></button>';
     const q = (s) => li.querySelector(s);
-    const s = { li, face: q('.face'), name: q('b'), info: q('small'), cv: q('canvas'), ping: q('.ping'), trk: q('.trk'), vol: q('.vol'), pct: q('.pct'), add: q('.add'), hist: new Float32Array(23), uid: null, flat: false, held: 0 };
+    const s = { li, face: q('.face'), name: q('b'), info: q('small'), cv: q('canvas'), trk: q('.trk'), vol: q('.vol'), pct: q('.pct'), more: q('.more'), add: q('.add'), hist: new Float32Array(20), uid: null, flat: false, held: 0 };
     s.add.onclick = askFriend;
+    s.more.onclick = () => playerBox(s.uid);
     s.vol.oninput = () => {
       const v = +s.vol.value;
       mesh?.peers.get(s.uid)?.setVolume(v / 100);
@@ -328,7 +372,7 @@ function buildStrips() {
     };
     s.vol.onpointerdown = () => li.classList.add('drag');
     s.vol.onpointerup = s.vol.onpointercancel = () => li.classList.remove('drag');
-    s.vol.onchange = () => { if (!s.uid) return; S.volumes[s.uid] = +s.vol.value / 100; const k = Object.keys(S.volumes); if (k.length > 60) delete S.volumes[k[0]]; save(); };
+    s.vol.onchange = () => { if (s.uid) keepVolume(s.uid, +s.vol.value / 100); };
     s.vol.ondblclick = () => { s.vol.value = 100; s.vol.oninput(); s.vol.onchange(); };
     $('strips').append(li);
     strips.push(s);
@@ -338,6 +382,22 @@ function buildStrips() {
     s.pip = pip; s.pipFace = pip.firstChild;
   }
 }
+function keepVolume(uid, v) { S.volumes[uid] = v; const k = Object.keys(S.volumes); if (k.length > 60) delete S.volumes[k[0]]; save(); }
+
+/** Volume and sounds for one player. */
+const hushed = new Set(); // players whose calls, sounds and reactions are off, until the app closes
+function playerBox(uid) {
+  const who = players.get(uid), p = mesh?.peers.get(uid);
+  if (!who || !p) return;
+  face($('pFace'), { uid, ...who }); $('pName').textContent = who.name;
+  $('pInfo').textContent = [status(uid)[0], delayOf(p)].filter(Boolean).join(', ');
+  $('pVol').value = Math.round(p.volume * 100); $('pVolText').textContent = `${$('pVol').value}%`;
+  $('pVol').oninput = () => { const v = +$('pVol').value; p.setVolume(v / 100); $('pVolText').textContent = `${v}%`; const s = strips.find((x) => x.uid === uid); if (s) { s.vol.value = v; s.vol.oninput(); } };
+  $('pVol').onchange = () => keepVolume(uid, +$('pVol').value / 100);
+  $('pFun').checked = !hushed.has(uid);
+  $('pFun').onchange = () => { if ($('pFun').checked) hushed.delete(uid); else hushed.add(uid); };
+  dialog($('playerBox'));
+}
 
 async function askFriend() {
   if (account.me) return people.openFriends();
@@ -345,46 +405,48 @@ async function askFriend() {
 }
 
 const game = (sec) => `In game ${spell(sec)}`;
-/** What to say about another player: [text, look, delay]. */
+const delayOf = (p) => (p.stats.rtt == null ? '' : `${p.stats.path === 'relay' ? 'relay ' : ''}${p.stats.rtt} ms`);
+/** What to say about another player: [text, look]. */
 function status(uid) {
   const p = mesh.peers.get(uid), who = players.get(uid);
-  if (!p) return ['', '', ''];
-  if (p.state === 'blocked') return [relayReady ? 'Can’t connect. Still trying…' : 'Can’t connect without a relay', 'bad', ''];
-  if (p.state === 'reconnecting') return ['Reconnecting…', 'warn', ''];
-  if (p.state === 'connecting') return ['Connecting…', '', ''];
-  const delay = `${p.stats.path === 'relay' ? 'Relay ' : ''}${p.stats.rtt == null ? '' : `${p.stats.rtt} ms`}`;
-  if (Math.max(p.want, 0) === 2 || who?.gone) return ['Weak connection', 'warn', delay];
-  if (p.deafened) return ['Deafened', '', delay];
-  if (p.game) return [game((performance.now() - p.game) / 1000), 'g', delay];
-  return [p.game === null ? 'In room, not playing' : 'In room', '', delay];
+  if (!p) return ['', ''];
+  if (p.state === 'blocked') return [relayReady ? 'Can’t connect yet' : 'Needs a relay', 'bad'];
+  if (p.state === 'reconnecting') return ['Reconnecting…', 'warn'];
+  if (p.state === 'connecting') return ['Connecting…', ''];
+  if (Math.max(p.want, 0) === 2 || who?.gone) return ['Weak connection', 'warn'];
+  if (p.deafened) return ['Deafened', ''];
+  if (p.game) return [spell((performance.now() - p.game) / 1000), 'g'];
+  return [p.game === null ? 'Not playing' : 'In room', ''];
 }
+const EFFECT = { radio: 'Radio voice', deep: 'Deep voice', robot: 'Robot voice', chipmunk: 'Chipmunk voice' };
 function myStatus() {
   if (deafened) return ['Deafened', ''];
-  if (S.ptt && !muted) return [pttDown ? 'Talking' : `Hold ${S.pttKey?.name || 'a key'} to talk`, ''];
-  if (sharing() && play.playing()) return [game(play.elapsed()), 'g'];
-  return [muted ? 'Muted' : 'Live', ''];
+  if (S.ptt && !muted) return [pttDown ? 'Talking' : `Hold ${S.pttKey?.name || 'a key'}`, ''];
+  if (!muted && EFFECT[S.voice]) return [EFFECT[S.voice], 'warn'];
+  if (sharing() && play.playing()) return [spell(play.elapsed()), 'g'];
+  return [muted ? 'Muted' : 'You', ''];
 }
 
-function put(s, uid, who, text, cls, delay, off) {
+function put(s, uid, who, text, cls, off, rank = -1) {
   const name = who?.name || '';
   if (s.uid !== uid) {
     s.uid = uid; s.hist.fill(0); s.flat = false; s.held = 0;
     const other = uid && uid !== rooms.uid;
-    s.vol.hidden = !other;
+    s.vol.hidden = s.more.hidden = !other;
     s.li.classList.toggle('empty', !uid); s.li.classList.toggle('other', !!other); s.li.classList.remove('on');
     s.pip.className = uid ? '' : 'none';
     if (other) { s.vol.value = Math.round((S.volumes[uid] ?? 1) * 100); s.vol.oninput(); } else { s.trk.style.width = 0; s.pct.textContent = ''; }
   }
   if (uid) { face(s.face, { uid, ...who }, paint); face(s.pipFace, { uid, ...who }, paint); } else if (s.face.dataset.face !== '+') { s.face.dataset.face = '+'; s.face.innerHTML = icon('plus'); }
-  s.ping.textContent = delay;
-  const key = `${name}|${text}|${cls}|${off}`;
+  const key = `${name}|${text}|${cls}|${off}|${rank}`;
   if (s.key === key) return;
   s.key = key;
   s.name.replaceChildren(Object.assign(document.createElement('span'), { textContent: name, title: name }));
+  if (rank >= 0) s.name.insertAdjacentHTML('beforeend', rankBadge(rank));
   if (off) s.name.insertAdjacentHTML('beforeend', icon('mic-off'));
   s.name.hidden = !name;
   s.info.innerHTML = cls === 'g' ? icon('aim') : ''; s.info.append(text); s.info.className = cls;
-  if (uid) s.vol.setAttribute('aria-label', `Volume for ${name}`);
+  if (uid) { s.vol.setAttribute('aria-label', `Volume for ${name}`); s.more.setAttribute('aria-label', `Options for ${name}`); s.more.title = `Options for ${name}`; }
   s.li.classList.toggle('away', cls === 'warn' && text.startsWith('Reconnecting'));
 }
 
@@ -395,28 +457,32 @@ function paint() {
   const rows = new Map([[rooms.seat, rooms.uid]]);
   const late = [];
   for (const [uid, p] of players) if (!p.gone && !rows.has(p.n)) rows.set(p.n, uid); else late.push(uid);
-  for (const uid of late) for (let n = 1; n <= 5; n++) if (!rows.has(n)) { rows.set(n, uid); break; }
+  for (const uid of late) for (let n = 1; n <= SEATS; n++) if (!rows.has(n)) { rows.set(n, uid); break; }
   const count = players.size + 1;
-  $('roomSub').textContent = !rooms.online ? 'Room server offline' : count === 1 ? 'Send this code to friends' : `${count} of 5 players`;
+  $('roomSub').textContent = !rooms.online ? 'Room server offline' : count === 1 ? 'Send this code to friends' : `${count} of ${rooms.size} players`;
   let asked = false;
+  const first = Math.min(...rows.keys());
+  $('strips').classList.toggle('few', rooms.size <= 6 && count <= 6); $('pips').classList.toggle('many', count > 5);
   strips.forEach((s, i) => {
     const uid = rows.get(i + 1);
+    s.li.hidden = !uid && i >= rooms.size;
+    s.li.classList.toggle('host', !!uid && i + 1 === first);
     if (!uid) {
-      const first = !asked;
+      const next = !asked;
       asked = true;
-      s.add.hidden = !first; s.li.classList.toggle('call', first);
-      return put(s, null, null, first ? 'Invite a friend' : 'Open channel', '', '', false);
+      s.add.hidden = !next; s.li.classList.toggle('call', next);
+      return put(s, null, null, next ? 'Invite a friend' : 'Free place', '', false);
     }
     s.add.hidden = true; s.li.classList.remove('call');
-    if (uid === rooms.uid) return put(s, uid, myself(), ...myStatus(), 'You', muted || deafened);
-    return put(s, uid, players.get(uid), ...status(uid), mesh.peers.get(uid)?.muted);
+    if (uid === rooms.uid) return put(s, uid, myself(), ...myStatus(), muted || deafened, mesh.rank);
+    return put(s, uid, players.get(uid), ...status(uid), mesh.peers.get(uid)?.muted, mesh.peers.get(uid)?.rank);
   });
   const m = $('mute'), off = muted || deafened;
   m.setAttribute('aria-pressed', off);
   m.classList.toggle('talk', !off && S.ptt && pttDown);
-  m.innerHTML = icon(off ? 'mic-off' : 'mic') + `<span>${off ? 'Muted' : S.ptt ? (pttDown ? 'Talking' : `Hold ${S.pttKey?.name || '…'}`) : 'Mute'}</span>`;
+  m.innerHTML = icon(off ? 'mic-off' : 'mic') + `<span>${off ? 'Unmute' : S.ptt ? (pttDown ? 'Talking' : `Hold ${S.pttKey?.name || '…'}`) : 'Mute'}</span>`;
   $('deafen').setAttribute('aria-pressed', deafened);
-  $('deafen').innerHTML = icon(deafened ? 'ear-off' : 'ear') + `<span>${deafened ? 'Deafened' : 'Deafen'}</span>`;
+  $('deafen').innerHTML = icon(deafened ? 'ear-off' : 'ear') + `<span>${deafened ? 'Undeafen' : 'Deafen'}</span>`;
   $('miniMute').className = `ib mm${off ? ' off' : ''}`;
   $('miniMute').innerHTML = icon(off ? 'mic-off' : 'mic');
   $('miniMute').setAttribute('aria-label', off ? 'Unmute' : 'Mute');
@@ -445,9 +511,22 @@ function wave(s) {
     const bh = Math.max(4, v * h);
     c.fillStyle = on ? colours.live : colours.dim;
     c.globalAlpha = on ? 0.25 + 0.75 * (i / hist.length) : 0.28;
-    c.fillRect(i * 8, (h - bh) / 2, 4, bh);
+    c.beginPath(); c.roundRect(i * 8, (h - bh) / 2, 4, bh, 2); c.fill();
   }
   s.flat = flat;
+}
+
+/** Ten times a second while in a room, also in the tray: who is talking, for the overlay, the game sound and the squad card. */
+function listenIn() {
+  if (!mesh || !rooms.code) return;
+  mesh.peers.forEach((p, uid) => {
+    if (p.loudness() < 0.012) return;
+    const who = players.get(uid);
+    if (!who) return;
+    stage.talking(uid, { name: who.name, src: photoOf(uid, who.pv) }, false);
+    if (trip) trip.one(uid, who).talk += 0.1;
+  });
+  stage.tick();
 }
 
 let last = 0;
@@ -460,7 +539,7 @@ function animate() {
   const names = [];
   let who = null;
   for (const s of strips) {
-    if (!s.uid) { if (!s.flat) { s.cv.getContext('2d').clearRect(0, 0, 184, 64); s.flat = true; } continue; }
+    if (!s.uid) { if (!s.flat) { s.cv.getContext('2d').clearRect(0, 0, 156, 28); s.flat = true; } continue; }
     const me = s.uid === rooms.uid;
     const x = me ? meter.read() : mesh.peers.get(s.uid)?.loudness() || 0;
     if (x > 0.01) s.held = t;
@@ -484,13 +563,14 @@ function animate() {
 }
 
 const mb = (b) => (b / 1e6 >= 100 ? (b / 1e6).toFixed(0) : (b / 1e6).toFixed(1));
-let minute = 0, minutes = 0;
+let minute = 0, minutes = 0, ticked = 0;
 function everySecond() {
   play.check();
   if (visible) { people.drawPlaytime(); if (Date.now() - minute > 60e3) { people.drawFriends(); lobby(); } }
   if (Date.now() - minute > 60e3) { minute = Date.now(); shareGame(); if (++minutes % 5 === 0) account.flush(); }
   if (!mesh) return;
   const t = performance.now();
+  trip?.tick(Math.min(5, (t - ticked) / 1000)); ticked = t;
   for (const [uid, p] of players) if (p.gone && !mesh.peers.get(uid)?.up && t - p.gone > 60e3) drop(uid);
   if (!visible || mini) return;
   let up = 0, down = 0; const pings = [];
@@ -513,7 +593,7 @@ const rowsOf = (p) => [
 const facts = () => [
   ['App', `${about.version} ${about.installed ? 'installed' : 'portable'}`], ['WebView2', about.engine || navigator.userAgent.match(/Edg\/([\d.]+)|Chrome\/([\d.]+)/)?.slice(1).find(Boolean) || '–'],
   ['Room server', rooms.online ? 'Connected' : mesh ? 'Offline' : 'Not in a room'], ['Relay', mesh ? (relayReady ? 'Ready' : 'Not set up') : '–'],
-  ['Account', account.me ? 'Signed in' : 'Guest'], ['Data Saver', S.saver ? 'On' : 'Off'], ['Microphone', mic?.track.label || 'Off'],
+  ['Account', account.me ? 'Signed in' : 'Guest'], ['Data Saver', S.saver ? 'On' : 'Off'], ['Noise cancel', { ai: mic?.failed ? 'AI could not start' : 'AI', std: 'Standard', off: 'Off' }[S.noise]], ['Microphone', mic?.label || 'Off'],
   ['Used', mesh ? `${mb(mesh.total.up)} MB up, ${mb(mesh.total.down)} MB down` : '–'],
 ];
 const dl = (el, rows, wrap) => el.replaceChildren(...rows.flatMap(([k, v]) => {
@@ -553,79 +633,120 @@ async function copy(text) {
 let test = null;
 async function startTest() {
   if (!await ask()) return;
-  const t = test = {};
-  $('test').textContent = 'Stop'; $('testbar').hidden = false;
+  const t = test = { before: new Float32Array(79), after: new Float32Array(79) };
+  $('test').textContent = 'Stop';
   try {
-    t.own = !mic;
-    t.stream = mic ? mic.stream.clone() : await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: S.ns, autoGainControl: S.agc, ...(S.mic && { deviceId: { ideal: S.mic } }) } });
-    t.stream.getTracks().forEach((k) => { k.enabled = true; });
-    if (test !== t) { t.stream.getTracks().forEach((k) => k.stop()); return; }
-    t.ctx = new AudioContext();
-    if (S.spk) t.ctx.setSinkId?.(S.spk).catch(() => {});
-    const src = t.ctx.createMediaStreamSource(t.stream), delay = t.ctx.createDelay(2), an = t.ctx.createAnalyser();
-    delay.delayTime.value = 1; an.fftSize = 512;
-    src.connect(delay).connect(t.ctx.destination); src.connect(an);
-    const buf = new Float32Array(512);
-    t.timer = setInterval(() => {
-      an.getFloatTimeDomainData(buf);
-      const v = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / 512);
-      $('testbar').firstChild.style.transform = `scaleX(${v > 0.001 ? Math.min(1, Math.max(0, (20 * Math.log10(v) + 55) / 50)) : 0})`;
-    }, 60);
+    t.mic = mic || await Mic.open();
+    if (test !== t) { if (t.mic !== mic) t.mic.close(); return; }
+    const level = (v) => (v > 0.0008 ? Math.min(1, Math.max(0, (20 * Math.log10(v) + 58) / 50)) : 0);
+    const add = (a, v) => { a.copyWithin(0, 1); a[a.length - 1] = level(v); };
+    if (t.mic.node) t.mic.levels((v) => { add(t.before, v.before); add(t.after, v.after); });
+    else {
+      t.ctx = new AudioContext();
+      const an = Object.assign(t.ctx.createAnalyser(), { fftSize: 2048 }), buf = new Float32Array(2048);
+      t.ctx.createMediaStreamSource(t.mic.stream).connect(an);
+      t.read = setInterval(() => { an.getFloatTimeDomainData(buf); let x = 0; for (const v of buf) x += v * v; x = Math.sqrt(x / 2048); add(t.before, x); add(t.after, x); }, 50);
+    }
+    t.timer = setInterval(() => { trace($('lvBefore'), t.before, colours.dim); trace($('lvAfter'), t.after, colours.live); }, 60);
     listDevices();
   } catch (e) { stopTest(); toast(micError(e)); }
 }
+function trace(cv, a, colour) {
+  const c = cv.getContext('2d'), { width: w, height: h } = cv;
+  c.clearRect(0, 0, w, h); c.fillStyle = colour;
+  a.forEach((v, i) => { const bh = Math.max(5, v * h); c.beginPath(); c.roundRect(i * 8, (h - bh) / 2, 5, bh, 2.5); c.fill(); });
+}
 function stopTest() {
   if (!test) return;
-  clearInterval(test.timer); test.stream?.getTracks().forEach((k) => k.stop()); test.ctx?.close();
+  const t = test;
   test = null;
-  $('test').textContent = 'Test'; $('testbar').hidden = true;
+  clearInterval(t.timer); clearInterval(t.read); t.ctx?.close(); t.mic?.levels(null);
+  if (t.mic && t.mic !== mic) t.mic.close();
+  $('test').textContent = 'Test';
+  idleTrace();
+}
+const NOISE = { off: 'Nothing is removed. Uses the least CPU.', std: 'Removes steady noise such as a fan. Built into Windows WebView2.', ai: 'Also removes keyboard and mouse clicks. Uses a little more CPU.' };
+function idleTrace() { const flat = new Float32Array(79); trace($('lvBefore'), flat, colours.dim); trace($('lvAfter'), flat, colours.dim); }
+function drawIngame() {
+  [...$('noise').children].forEach((b) => b.setAttribute('aria-selected', b.dataset.v === S.noise));
+  $('noiseHint').textContent = NOISE[S.noise];
+  [...$('corner').children].forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === S.corner));
+  $('duckRow').hidden = !S.duck; $('duckTo').value = S.duckTo; $('duckText').textContent = `to ${S.duckTo}%`;
+  if (!test) idleTrace();
 }
 
 // ---- settings ----------------------------------------------------------------------------------
 const keyName = (k) => (k ? k.name : 'None');
-let waiting = null;
-function capture(which) {
-  waiting = which;
-  $(which).classList.add('wait'); $(which).textContent = 'Press a key';
+let waiting = null, waitingFor = null;
+function capture(which, button) {
+  waiting = which; waitingFor = button || $(which);
+  waitingFor.classList.add('wait'); waitingFor.textContent = 'Press a key';
 }
 function captured(k) {
-  const which = waiting;
-  waiting = null;
-  $(which).classList.remove('wait');
+  const which = waiting, button = waitingFor;
+  waiting = waitingFor = null;
+  button.classList.remove('wait');
+  if (button.dataset.key) {
+    if (k !== undefined) {
+      // One key does one thing.
+      if (k) for (const id of Object.keys(fun.KEYS).concat(Object.keys(S.keys))) { const o = fun.keyFor(id); if (o && o.vk === k.vk && (o.mods || 0) === (k.mods || 0)) S.keys[id] = null; }
+      S.keys[which] = k;
+      save();
+    }
+    fun.drawKeys(); if (mesh) keys(true);
+    return;
+  }
   if (k !== undefined) S[which] = k;
   if (which === 'pttKey' && !S.pttKey) { S.ptt = false; $('ptt').checked = false; }
-  save(); $(which).textContent = keyName(S[which]);
+  save(); button.textContent = keyName(S[which]);
   if (mesh) keys(true);
   gate(); paint();
 }
 const MOUSE = { 1: [4, 'Middle mouse'], 3: [5, 'Mouse 4'], 4: [6, 'Mouse 5'] };
 
 function bindSettings() {
-  for (const id of ['ns', 'ec', 'agc', 'tones', 'saver', 'relay', 'light', 'ptt']) {
+  for (const id of ['ec', 'agc', 'tones', 'saver', 'relay', 'light', 'ptt', 'overlay', 'duck', 'notify', 'xmas']) {
     $(id).checked = S[id];
     $(id).onchange = () => { S[id] = $(id).checked; save(); effects[id]?.(); };
   }
   for (const k of ['pttKey', 'muteKey']) { $(k).textContent = keyName(S[k]); $(k).onclick = () => (waiting === k ? captured() : capture(k)); }
   $('mic').onchange = () => { S.mic = $('mic').value; save(); reopenMic(); if (test) { stopTest(); startTest(); } };
   $('spk').onchange = () => { S.spk = $('spk').value; save(); mesh?.setSpeaker(S.spk); if (test) { stopTest(); startTest(); } };
-  $('test').onclick = () => (test ? stopTest() : startTest());
   $('boot').onchange = async () => {
     const want = $('boot').checked;
     try { $('boot').checked = !!await call('autostart_set', { on: want }); } catch (e) { $('boot').checked = !want; toast(String(e)); }
   };
+  for (const b of $('noise').children) b.onclick = () => { S.noise = b.dataset.v; save(); drawIngame(); retuneMic(); };
+  for (const b of $('corner').children) b.onclick = () => { S.corner = b.dataset.v; save(); drawIngame(); stage.sync(); };
+  $('duckTo').oninput = () => { S.duckTo = +$('duckTo').value; $('duckText').textContent = `to ${S.duckTo}%`; };
+  $('duckTo').onchange = save;
   $('upd').onclick = () => checkUpdate(true);
   $('open').onchange = () => { S.open = $('open').checked; save(); shareRoom(); };
   $('play').onchange = () => { S.play = $('play').checked; save(); watchGame(); if (mesh) paint(); };
 }
 const effects = {
-  ns: () => reopenMic(), ec: () => reopenMic(), agc: () => reopenMic(),
+  overlay: () => { watchGame(); stage.sync(); }, duck: () => { drawIngame(); watchGame(); stage.tick(); }, xmas: () => { S.light = $('light').checked; theme(); }, ec: () => reopenMic(), agc: () => reopenMic(),
   saver: () => mesh?.setState({ saver: S.saver }),
   relay: () => { if (mesh) toast('This takes effect the next time you join a room.'); },
   light: theme,
   ptt: () => { if (S.ptt && !S.pttKey) capture('pttKey'); if (mesh) keys(true); gate(); paint(); },
 };
-function theme() { document.documentElement.dataset.theme = S.light ? 'light' : 'dark'; readColours(); }
+// ---- looks --------------------------------------------------------------------------------------
+/** The Christmas look ends by itself after 1 January 2027 and does not come back. */
+const festive = () => S.xmas && Date.now() < +new Date(2027, 0, 2);
+let xmas = null;
+function theme() {
+  const on = festive();
+  document.documentElement.dataset.theme = S.light && !on ? 'light' : 'dark';
+  $('xmasRow').hidden = Date.now() >= +new Date(2027, 0, 2);
+  $('light').disabled = on;
+  if (on && !xmas) import('../xmas/xmas.js').then((m) => { xmas = m; if (festive()) m.start($('shell')); greet(); setTimeout(readColours, 300); }).catch(() => {});
+  else if (on) xmas.start($('shell')); else xmas?.stop();
+  greet(); readColours();
+}
+function greet() { const n = account.me?.name; $('greet').textContent = festive() ? `${Date.now() < +new Date(2026, 11, 31) ? 'Merry Christmas' : 'Happy New Year'}${n ? `, ${n}` : ''}` : 'Talk. Play. Survive.'; }
 
+function openIngame() { drawIngame(); show('ingame'); }
 function openSettings() {
   people.drawAccount();
   listDevices();
@@ -692,18 +813,33 @@ Object.assign(account.on, {
   changed() {
     if (account.me) { S.me = { ...account.me }; } else S.me = null;
     save();
-    watchGame(); lobby(); people.drawFriends(); people.drawPlaytime();
+    watchGame(); lobby(); greet(); people.drawFriends(); people.drawPlaytime();
     if (!$('settings').hidden) people.drawAccount();
     if (mesh) paint();
   },
   pending(days) { S.pending = days; save(); },
   ended(why) { people.forget(); if (mesh) leaveRoom(); S.guest = false; save(); people.showSign('in'); toast(why); },
-  invite({ name, code }) {
+  invite({ uid, name, code }) {
     if (mesh && rooms.code === code) return;
     chime(660, 880);
-    toast(`${name} invites you to ${showCode(code)}`, { label: 'Join', run: () => joinFriend(code) });
+    if (visible && document.hasFocus()) toast(`${name} invites you to ${showCode(code)}`, { label: 'Join', run: () => joinFriend(code) });
+    else notice({ uid, title: `${name} invites you`, text: `Room ${showCode(code)}`, yes: 'Join', act: () => joinFriend(code) });
+  },
+  counted: people.counted,
+  started(f) {
+    if (!S.notify || (mesh && f.room === rooms.code)) return;
+    if (visible && !mini && document.hasFocus()) { toast(`${f.name} started playing.`, f.room ? { label: 'Join', run: () => joinFriend(f.room) } : undefined); return; }
+    notice({ uid: f.uid, title: `${f.name} started playing`, text: f.room ? `In room ${showCode(f.room)}` : 'On playigi.com', yes: f.room ? 'Join' : 'Invite', act: async () => { if (f.room) return joinFriend(f.room); const code = mesh ? rooms.code : await enter('create'); if (code) { await account.invite(f.uid, code).catch(() => {}); toast(`Invite sent to ${f.name}.`); } } });
   },
 });
+
+/** A small card in the corner of the screen, for when the app is not the window in use. */
+let answer = null;
+function notice({ uid, title, text, yes, act }) {
+  const f = account.friends.get(uid);
+  answer = act;
+  quiet('notice_show', { data: { title, text, yes, src: f ? photoOf(uid, f.pv) : '', name: f?.name || title } });
+}
 
 /** Opens on the right screen: the saved account, a guest, or sign in. */
 async function begin() {
@@ -720,6 +856,11 @@ function start() {
   buildStrips();
   theme();
   bindSettings();
+  fun.start({
+    show, inRoom: () => !!mesh && !!rooms.code, me: () => ({ uid: rooms.uid || 'me', ...myself() }), who: (uid) => (uid === rooms.uid ? myself() : players.get(uid)),
+    photo: (uid) => (uid === rooms.uid ? photoOf(uid, account.me?.pv) : photoOf(uid, players.get(uid)?.pv)), blocked: (uid) => hushed.has(uid),
+    send: (m) => mesh?.broadcast(m), visible: () => visible && !mini, ping: () => { if (!deafened) chime(740, 740); }, voice: retuneMic, capture: (id, b) => (waiting === id ? captured() : (waiting && captured(), capture(id, b))),
+  });
   people.start({ show, home, play, join: joinFriend, leave: leaveRoom, inviteCode: () => (mesh ? rooms.code : ''), open: async () => (mesh ? rooms.code : enter('create')), saved: () => { rooms.update(myself()); watchGame(); } });
   $('name').value = S.name;
   document.querySelectorAll('.ver').forEach((e) => { e.textContent = `Version ${about.version}`; });
@@ -741,7 +882,11 @@ function start() {
   $('leave').onclick = () => leaveRoom();
   $('openSettings').onclick = openSettings;
   $('openDiag').onclick = () => show('diag');
-  $('back').onclick = () => { if (waiting) captured(); if (!$('diag').hidden) show('settings'); else home(); };
+  $('back').onclick = () => { if (waiting) captured(); goBack(); };
+  $('goIngame').onclick = openIngame;
+  $('test').onclick = () => (test ? stopTest() : startTest());
+  $('cardCopy').onclick = async () => { try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': cardFile })]); toast('Copied. Paste it into WhatsApp.'); } catch { toast('Could not copy. Use Save instead.'); } };
+  $('cardSave').onclick = async () => { const b = new Uint8Array(await cardFile.arrayBuffer()); let t = ''; for (let i = 0; i < b.length; i += 32768) t += String.fromCharCode(...b.subarray(i, i + 32768)); try { await call('save_card', { png: btoa(t) }); toast('Saved in Pictures, in the IGI 1072 folder.'); } catch (e) { toast(String(e)); } };
   $('report').onclick = async () => { if (await copy(report())) toast('Report copied.'); };
   $('toMini').onclick = () => setMini(true);
   $('toFull').onclick = () => setMini(false);
@@ -752,7 +897,12 @@ function start() {
     if (waiting) {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
-      captured(e.key === 'Escape' ? null : { vk: e.keyCode, name: e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key });
+      const combo = !!waitingFor.dataset.key;
+      if (combo && ['Alt', 'Control', 'Shift', 'Meta', 'AltGraph'].includes(e.key)) return; // wait for the key that goes with it
+      const mods = combo ? (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.shiftKey ? 4 : 0) : 0, with_ = `${mods & 2 ? 'Ctrl ' : ''}${mods & 1 ? 'Alt ' : ''}${mods & 4 ? 'Shift ' : ''}`;
+      // With Num Lock off, Windows reports the number pad as arrows. The key itself is what was meant.
+      const pad = /^Numpad(\d)$/.exec(e.code);
+      captured(e.key === 'Escape' ? null : { vk: pad ? 0x60 + +pad[1] : e.keyCode, ...(combo && { mods }), name: with_ + (e.code.startsWith('Numpad') ? e.code.replace('Numpad', 'Num ') : e.code.startsWith('Key') ? e.code.slice(3) : e.code.startsWith('Digit') ? e.code.slice(5) : e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key) });
       return;
     }
     // Reloading, printing or zooming would interrupt the call.
@@ -760,19 +910,22 @@ function start() {
   }, true);
   for (const type of ['mousedown', 'mouseup', 'auxclick']) addEventListener(type, (e) => {
     if (e.button === 3 || e.button === 4 || e.button === 1) e.preventDefault();
-    if (type === 'mousedown' && waiting && MOUSE[e.button]) captured({ vk: MOUSE[e.button][0], name: MOUSE[e.button][1] });
+    if (type === 'mousedown' && waiting && !waitingFor.dataset.key && MOUSE[e.button]) captured({ vk: MOUSE[e.button][0], name: MOUSE[e.button][1] });
   }, true);
   addEventListener('contextmenu', (e) => { if (!e.target.closest('input')) e.preventDefault(); });
   addEventListener('dragover', (e) => e.preventDefault());
   addEventListener('drop', (e) => e.preventDefault());
   addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   addEventListener('online', () => setTimeout(() => mesh?.peers.forEach((p) => { if (!p.up) p.repairNow(); }), 800));
-  const seen = (v) => { visible = v; meter.sync(); if (v) paint(); };
+  const seen = (v) => { visible = v; meter.sync(); if (v) { paint(); fun.chatSeen(); } };
   document.addEventListener('visibilitychange', () => seen(!document.hidden));
   navigator.mediaDevices?.addEventListener('devicechange', () => { if (S.consent) listDevices(); });
 
   listen('shown', (v) => { seen(v); if (!v) installWhenQuiet(); });
-  listen('play', (front) => play.report(!!front));
+  listen('play', (on) => play.report(!!on));
+  listen('front', (on) => { stage.setFront(!!on); xmas?.rest(!!on); });
+  listen('hot', (id) => { if (!waiting) fun.hotkey(id); });
+  listen('notice', (yes) => { const act = answer; answer = null; if (yes && act) { quiet('win_show'); act(); } });
   listen('ptt', (d) => { if (S.ptt) setTalk(d); });
   listen('hotkey-mute', () => setMute(!(muted || deafened)));
   listen('tray', async (id) => {
@@ -784,8 +937,10 @@ function start() {
   quiet('about').then((a) => { if (a) { about = a; document.querySelectorAll('.ver').forEach((e) => { e.textContent = `Version ${a.version}`; }); if (!a.installed) $('updMsg').textContent = 'The portable app only tells you about new versions.'; } });
 
   setInterval(animate, 50);
+  setInterval(listenIn, 100);
   setInterval(everySecond, 1000);
+  setInterval(theme, 3600e3); // ends the Christmas look on time
   if (T) { setTimeout(() => checkUpdate(false), 5000); setInterval(() => { if (!mesh && !ready) checkUpdate(false); }, 6 * 3600e3); }
-  if (CONFIG.emulator) window.igi = { get mesh() { return mesh; }, rooms, players, account, play, get S() { return S; }, get mic() { return mic; }, report, setTalk, setMini, checkUpdate };
+  if (CONFIG.emulator) window.igi = { get mesh() { return mesh; }, rooms, players, account, play, get S() { return S; }, get mic() { return mic; }, report, setTalk, setMini, checkUpdate, stage, fun, viewCard, theme, notice, get trip() { return trip; }, get lastTrip() { return lastTrip; } };
 }
 start();

@@ -2,9 +2,9 @@ Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
 !define NAME "IGI 1072"
-; makensis -DVER=1.1.0 -DOUT=<folder that holds IGI-1072.exe> setup.nsi
+; makensis -DVER=1.2.0 -DOUT=<folder that holds IGI-1072.exe> setup.nsi
 !ifndef VER
-  !define VER "1.1.0"
+  !define VER "1.2.0"
 !endif
 !ifndef OUT
   !define OUT "../dist"
@@ -77,7 +77,7 @@ Section "Install"
   WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" 5200
+  WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" 6200
   ; An update that the app started opens the app again, in the tray if that is where it was.
   ${GetParameters} $1
   ClearErrors
