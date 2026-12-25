@@ -20,6 +20,7 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
   const exe = ps("(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object DisplayName -like 'IGI 1072*').DisplayIcon").replace(/,\d+$/, '').replace(/"/g, '');
   if (!ps("(Get-Process IGI-1072 -ErrorAction SilentlyContinue).Id")) spawn(exe, boot ? ['--hidden'] : [], { detached: true, stdio: 'ignore' }).unref();
   let page = await until(() => attach(9222, 'tauri'), 40000); await sleep(1500);
+  await until(() => page.evaluate(() => location.host === 'tauri.localhost' && document.readyState === 'complete'));
   await page.evaluate(() => { localStorage.setItem('igi1072', JSON.stringify({ consent: true, guest: true, play: false, name: 'Pramod', ns: false, volumes: { abc: 0.5 } })); });
   if (tray || boot) {
     // The window is closed, so the app is only an icon next to the clock. It must not open the window again by itself.

@@ -68,12 +68,13 @@ async function open(args = []) {
   const browsers = [['Chrome', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'], ['Edge', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe']].filter(([, p]) => fs.existsSync(p));
   for (const [name, exe] of browsers) {
     const show = async (title) => {
+      await page.evaluate(() => window.__TAURI__.core.invoke('win_hide')); await sleep(300);
       const c = spawn(exe, [`--user-data-dir=${path.join(process.env.TEMP, `b-${name}`)}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--autoplay-policy=no-user-gesture-required', '--new-window', `http://127.0.0.1:9444/${encodeURIComponent(title)}`], { detached: true, stdio: 'ignore' }); c.unref();
       const there = await until(() => front().includes(title.slice(0, 12)), 25000); await sleep(4500);
       console.log(`     in front: ${front()}`);
       return there;
     };
-    if (!await show('Project IGI')) { console.log(`SKIP ${name}: its window never came to the front on this machine, so nothing was checked`); continue; }
+    if (!await show('Project IGI')) { console.log(`SKIP ${name}: its window never came to the front on this machine, so nothing was checked`); ps(`Get-Process ${path.basename(exe, '.exe')} -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force`); continue; }
     is(`${name}: the game in front counts`, await until(async () => (await last()) === true, 9000), true);
     if (name === 'Chrome') picture('2-game-in-front');
     await show('Project IGI gameplay - YouTube');
