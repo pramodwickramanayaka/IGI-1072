@@ -84,7 +84,7 @@ const srv = http.createServer((q, r) => {
     const f = path.join(dir, file === '/' ? 'index.html' : file);
     if (!f.startsWith(dir) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
     let data = fs.readFileSync(f);
-    if (file === '/js/config.js') {
+    if (file === '/js/config.js' && !process.env.LIVE) {
       data = String(data).replace('emulator: null', `emulator: { auth: 'http://127.0.0.1:${PORT}', host: '127.0.0.1', port: ${PORT} }`)
         .replace(/stun: \[.*\]/, "stun: ['stun:127.0.0.1:3479']").replace(/server: '.*'/, `server: 'http://127.0.0.1:${PORT}/worker'`);
     }

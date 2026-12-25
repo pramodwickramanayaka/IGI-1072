@@ -1,21 +1,19 @@
-# Updates an installed 1.1.0 to 1.2.0 on real Windows. Only on this branch.
+# Ten test guests in one room on the real server, once. They delete themselves. Only on this branch.
 name: Try 1.2.0
 on:
   push:
     branches: ['wip/try-1.2.0']
 jobs:
-  windows:
-    runs-on: windows-latest
+  live:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - name: No click, from the GitHub release
+      - name: Ten players
         continue-on-error: true
-        timeout-minutes: 12
-        shell: bash
-        env: { SHOW: '1' }
+        timeout-minutes: 6
         run: |
-          rm -f dist/IGI-1072-Setup-1.2.0.exe dist/IGI-1072-Setup-1.2.0.exe.sig
-          (cd tests && npm ci --no-audit --no-fund)
-          node tests/update.js 1.1.9 1.2.0 boot
+          cd tests && npm ci --no-audit --no-fund
+          (LIVE=1 node server.js > /dev/null 2>&1 &) ; sleep 2
+          node live.js
