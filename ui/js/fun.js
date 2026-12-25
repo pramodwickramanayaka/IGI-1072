@@ -71,7 +71,7 @@ function happen(uid, m) {
   if (m.t === 're' && !REACTIONS[m.e]) return false;
   if (!allowed(uid, m.t)) return false;
   if (!mine && app.blocked(uid) && m.t !== 'chat') return true;
-  const card = { uid, name: mine ? 'You' : who.name, src: app.photo(uid) };
+  const card = { uid, name: mine ? 'You' : who.name, from: who.name, src: app.photo(uid) };
   if (m.t === 'chat') {
     add({ uid, name: who.name, text: m.x, mine });
     if (!mine) { stage.add({ ...card, kind: 'chat', text: m.x }, 5500); if ($('chat').hidden || !app.visible()) { unread++; badge(); app.ping(); } }

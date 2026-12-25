@@ -1,4 +1,4 @@
-# Tests the finished installer on real Windows. Only on this branch.
+# Updates an installed 1.1.0 to 1.2.0 on real Windows. Only on this branch.
 name: Try 1.2.0
 on:
   push:
@@ -10,33 +10,11 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-      - name: A sound output for the volume test
+      - name: From 1.1.0 to 1.2.0
         continue-on-error: true
-        timeout-minutes: 5
-        shell: pwsh
-        run: |
-          Set-Service audiosrv -StartupType Automatic; Start-Service audiosrv
-          Get-CimInstance Win32_SoundDevice | Format-List Name,Status
-          choco install vb-cable -y --no-progress | Select-Object -Last 3
-          $d = 'C:\ProgramData\chocolatey\lib\vb-cable\tools'
-          Get-ChildItem $d -Recurse | Select-Object -ExpandProperty FullName
-          # The maker's signature is accepted here, on this throwaway machine, so that no question pops up.
-          Get-ChildItem $d -Recurse -Filter *.cat | ForEach-Object { $c = (Get-AuthenticodeSignature $_.FullName).SignerCertificate; if ($c) { [IO.File]::WriteAllBytes("$env:TEMP\c.cer", $c.Export('Cert')); Import-Certificate -FilePath "$env:TEMP\c.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null; $c.Subject } }
-          $x = Get-ChildItem $d -Recurse -Filter VBCABLE_Setup_x64.exe | Select-Object -First 1
-          $p = Start-Process $x.FullName -ArgumentList '-i','-h' -PassThru; if (-not $p.WaitForExit(60000)) { $p.Kill(); 'the driver setup did not finish' }
-          Start-Sleep 8; Restart-Service AudioEndpointBuilder -Force; Start-Service audiosrv; Start-Sleep 3
-          Get-CimInstance Win32_SoundDevice | Format-List Name,Status
-      - name: Test on this Windows
-        continue-on-error: true
-        timeout-minutes: 14
+        timeout-minutes: 10
         shell: bash
         env: { SHOW: '1' }
         run: |
           (cd tests && npm ci --no-audit --no-fund)
-          node tests/windows.js 1.2.0
-      - name: A room with a friend
-        continue-on-error: true
-        timeout-minutes: 8
-        shell: bash
-        env: { SHOW: '1' }
-        run: node tests/windows2.js
+          node tests/update.js 1.1.0 1.2.0 local

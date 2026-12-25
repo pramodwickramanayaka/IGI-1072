@@ -744,7 +744,7 @@ function theme() {
   else if (on) xmas.start($('shell')); else xmas?.stop();
   greet(); readColours();
 }
-function greet() { const n = account.me?.name; $('greet').textContent = festive() ? `Merry Christmas${n ? `, ${n}` : ''}` : 'Talk. Play. Survive.'; }
+function greet() { const n = account.me?.name; $('greet').textContent = festive() ? `${Date.now() < +new Date(2026, 11, 31) ? 'Merry Christmas' : 'Happy New Year'}${n ? `, ${n}` : ''}` : 'Talk. Play. Survive.'; }
 
 function openIngame() { drawIngame(); show('ingame'); }
 function openSettings() {

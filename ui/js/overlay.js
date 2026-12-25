@@ -1,9 +1,9 @@
 // Draws on top of the game what the main window sends: who is talking, calls, messages and reactions.
 const T = window.__TAURI__, $ = (id) => document.getElementById(id);
 const el = (tag, cls = '', text = '') => Object.assign(document.createElement(tag), { className: cls, textContent: text });
-function pic({ src, name }) {
+function pic({ src, name, from = name }) {
   const s = el('span', 'pic');
-  if (src) s.append(Object.assign(new Image(), { src, alt: '' })); else s.textContent = [...String(name).trim()][0]?.toUpperCase() || '';
+  if (src) s.append(Object.assign(new Image(), { src, alt: '' })); else s.textContent = [...String(from).trim()][0]?.toUpperCase() || '';
   return s;
 }
 /** Keeps what is still there and adds only what is new, so nothing flickers. */
