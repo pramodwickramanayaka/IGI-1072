@@ -28,7 +28,7 @@ const text = (page, id) => page.evaluate((i) => document.getElementById(i).textC
     is(tray ? 'with the window closed it updates by itself' : 'started with Windows it updates by itself', await until(() => installed() === to, 90000), true);
     page = await until(() => attach(9222, 'tauri'), 40000); await sleep(4000);
     is('and is the new one', await page.evaluate(() => document.querySelector('.ver').textContent), (t) => t.includes(to));
-    is('no window pops up', ps("(Get-Process IGI-1072).MainWindowTitle"), ''); picture(`update-${how}`); console.log(bad ? `${bad} FAILED` : 'all passed'); return end(bad ? 1 : 0);
+    is('no window pops up', ps("Add-Type 'using System;using System.Runtime.InteropServices;public class V{[DllImport(\"user32.dll\",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport(\"user32.dll\")]public static extern bool IsWindowVisible(IntPtr h);}'; [V]::IsWindowVisible([V]::FindWindow([NullString]::Value,'IGI 1072'))"), 'False'); picture(`update-${how}`); console.log(bad ? `${bad} FAILED` : 'all passed'); return end(bad ? 1 : 0);
   }
   if (local) {
     const dir = path.join(process.env.LOCALAPPDATA, 'VYROX', 'IGI-1072', 'update');

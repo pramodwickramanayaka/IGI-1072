@@ -103,7 +103,8 @@ public static void Key(byte v,byte m){if(m!=0)keybd_event(m,0,0,UIntPtr.Zero);ke
   const ev = (n) => page.evaluate((x) => window.ev.filter((e) => e[0] === x).map((e) => e[1]), n);
   const [cname, cexe] = browsers[0] || [];
   if (cname) {
-    const go = async (title) => { spawn(cexe, [`--user-data-dir=${path.join(process.env.TEMP, `c-${cname}`)}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--autoplay-policy=no-user-gesture-required', '--start-maximized', '--new-window', `http://127.0.0.1:9444/${encodeURIComponent(title)}`], { detached: true, stdio: 'ignore' }).unref(); await until(() => front().includes(title.slice(0, 11)), 25000); await sleep(1500); };
+    // Windows does not let a program started by another one push itself in front of the window in use, so the app steps back first.
+    const go = async (title) => { await inv('win_hide'); await sleep(400); spawn(cexe, [`--user-data-dir=${path.join(process.env.TEMP, `c-${cname}`)}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--autoplay-policy=no-user-gesture-required', '--start-maximized', '--new-window', `http://127.0.0.1:9444/${encodeURIComponent(title)}`], { detached: true, stdio: 'ignore' }).unref(); await until(() => front().includes(title.slice(0, 11)), 25000); await sleep(1500); };
     await inv('set_hotkeys', { list: [{ id: 'call0', vk: 0x61, mods: 0 }, { id: 'snd-suuu', vk: 0x31, mods: 1 }] });
     await inv('front_watch', { on: true }); await go('Project IGI');
     is('the room notices the game', await until(async () => (await ev('front')).at(-1) === true, 6000), true);
@@ -142,7 +143,7 @@ public static void Key(byte v,byte m){if(m!=0)keybd_event(m,0,0,UIntPtr.Zero);ke
     is('Join is passed on and the card closes', `${await ev('notice')} ${/366x122@/.test(mine())}`, 'true false');
     ps(`Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force`); await sleep(900);
     typed.length = 0; await page.evaluate(() => { window.ev = []; }); win('[W]::Key(0x61,0)'); await sleep(500); is('away from the game the keys are free', (await ev('hot')).length, 0);
-    await inv('overlay_open', { on: false }); await inv('front_watch', { on: false });
+    await inv('overlay_open', { on: false }); await inv('front_watch', { on: false }); await inv('win_show'); await sleep(600);
   }
   is('the squad card is saved', await inv('save_card', { png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }), (f) => /IGI 1072\\Squad card 1\.png$/.test(f) && fs.existsSync(f));
   is('anything but a picture is refused', await page.evaluate(() => window.__TAURI__.core.invoke('save_card', { png: 'TVqQ' }).then(() => 'saved', (e) => e)), 'The picture could not be read');

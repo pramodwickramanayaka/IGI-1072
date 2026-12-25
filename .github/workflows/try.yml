@@ -20,4 +20,4 @@ jobs:
           (cd tests && npm ci --no-audit --no-fund)
           node tests/update.js 1.1.0 1.2.0 tray || true
           powershell -NoProfile -Command "Stop-Process -Name IGI-1072 -Force -ErrorAction SilentlyContinue; Start-Sleep 2; \$u=(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object DisplayName -like 'IGI 1072*').UninstallString.Trim([char]34); Start-Process \$u -ArgumentList '/S' -Wait; Start-Sleep 5"; rm -f tests/pictures/*.jpg
-          node tests/update.js 1.1.0 1.2.0 boot
+          node tests/update.js 1.1.9 1.2.0 boot
