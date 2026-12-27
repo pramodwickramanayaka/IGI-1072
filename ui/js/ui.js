@@ -15,7 +15,7 @@ export const S = {
   name: '', last: '', consent: false, mic: '', spk: '', noise: 'ai', voice: 'normal', ec: true, agc: true, tones: true, ptt: false,
   pttKey: null, muteKey: null, saver: true, relay: false, light: false, volumes: {},
   guest: false, me: null, keep: true, play: null, open: true, pending: {},
-  overlay: true, corner: 'tl', duck: true, duckTo: 40, notify: true, keys: {}, calls: {}, callVoice: true, soundVol: 70, xmas: true,
+  overlay: true, corner: 'tl', duck: true, duckTo: 40, notify: true, keys: {}, calls: {}, callVoice: true, soundVol: 70, xmas: true, song: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem('igi1072') || '{}')); } catch { /* start fresh */ }
 if (S.ns === false) S.noise = 'off'; // the old switch

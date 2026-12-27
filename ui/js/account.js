@@ -1,5 +1,6 @@
 // Accounts: sign-in with a username, profile photo, friends, who is playing, and play time.
 import { fb, net, within, denied, explain, AppError } from './net.js';
+import { song, live } from './song.js';
 import { CONFIG } from './config.js';
 import { dayKey } from './play.js';
 
@@ -94,6 +95,7 @@ class Account {
   #room = null;
   #told = null; // what friends were last told
   #since = 0;
+  #song = null; #sung = null; #singing = 0; #mute = false;
   #said = new Map(); // friend -> when "started playing" was last shown
   /** Filled in by the interface: changed(), invite({ uid, name, code }), started(friend), pending(days), counted(day, seconds), ended(reason). */
   on = { changed() {}, invite() {}, started() {}, pending() {}, counted() {}, ended() {} };
@@ -215,7 +217,7 @@ class Account {
     for (const uid of [...this.friends.keys()]) if (!list.includes(uid)) { this.#each.get(uid)?.forEach((f) => f()); this.#each.delete(uid); this.friends.delete(uid); }
     for (const uid of list) {
       if (this.friends.has(uid)) continue;
-      const f = { uid, name: '', user: '', pv: 0, on: false, game: 0, room: '' };
+      const f = { uid, name: '', user: '', pv: 0, on: false, game: 0, room: '', song: null };
       this.friends.set(uid, f);
       this.#each.set(uid, [
         fb.onValue(net.at(`profiles/${uid}`), (s) => {
@@ -228,6 +230,11 @@ class Account {
           Object.assign(f, { on: !!p, game: p?.game || 0, room: p?.room || '' });
           this.on.changed();
           if (!was && f.game) this.#started(f);
+        }, () => {}),
+        fb.onValue(net.at(`songs/${uid}`), (s) => {
+          const p = s.val();
+          f.song = p ? song(p.t, p.a, (net.now() - p.s) / 1000, p.d) : null;
+          this.on.changed();
         }, () => {}),
       ]);
     }
@@ -265,8 +272,21 @@ class Account {
   setGame(seconds) { this.#game = seconds == null ? null : Date.now() - seconds * 1000; this.#announce(); }
   setRoom(code) { this.#room = code; this.#announce(); }
 
+  /** s: from song.js, or null. Kept apart from the rest, so an older database without a place for songs only loses the song. */
+  setSong(s) { this.#song = s; clearTimeout(this.#singing); this.#singing = setTimeout(() => this.#sing(), 1200); }
+  #sing(force = false) {
+    if (!this.me || !net.online || this.#mute) return;
+    const s = live(this.#song), at = net.at(`songs/${this.me.uid}`);
+    if (!s && !this.#sung) return;
+    if (s && !force && this.#sung === s) return;
+    this.#sung = s;
+    if (s) fb.onDisconnect(at).remove().catch(() => {});
+    fb.set(at, s && { t: s.title, a: s.artist, s: Math.round(net.now() - (performance.now() - s.start)), d: s.length }).catch((e) => { if (denied(e)) this.#mute = true; });
+  }
+
   #announce(force = false) {
     if (!this.me || !net.online) return;
+    if (force) this.#sing(true);
     const game = this.me.show && this.#game ? Math.round(this.#game + (net.now() - Date.now())) : 0;
     const t = this.#told;
     // A drift of under a minute is not worth a write.
@@ -354,7 +374,7 @@ class Account {
     this.#subs.forEach((f) => f()); this.#subs = [];
     this.#each.forEach((l) => l.forEach((f) => f())); this.#each.clear();
     this.friends.clear(); this.requests.clear();
-    this.#told = null;
+    this.#told = null; this.#sung = null; this.#mute = false; clearTimeout(this.#singing);
   }
 
   async signOut() {
@@ -362,8 +382,8 @@ class Account {
     const { uid } = this.me || {};
     this.#close();
     if (uid && net.online) {
-      const at = net.at(`presence/${uid}`);
-      await within(Promise.allSettled([fb.onDisconnect(at).cancel(), fb.remove(at)]), 2000).catch(() => {});
+      const all = [`presence/${uid}`, `songs/${uid}`].map((p) => net.at(p));
+      await within(Promise.allSettled(all.flatMap((at) => [fb.onDisconnect(at).cancel(), fb.remove(at)])), 2000).catch(() => {});
     }
     this.me = null; this.needsName = false; this.pending = {}; this.on.pending(this.pending);
     await fb.signOut(net.auth);
@@ -380,6 +400,7 @@ class Account {
       for (const f of this.friends.keys()) { gone[`friends/${uid}/${f}`] = null; gone[`friends/${f}/${uid}`] = null; }
       this.#close();
       await within(fb.onDisconnect(net.at(`presence/${uid}`)).cancel()).catch(() => {});
+      await within(fb.remove(net.at(`songs/${uid}`)), 3000).catch(() => {});
       await net.save(gone);
       this.me = null; this.needsName = true; this.pending = {}; this.on.pending(this.pending);
       await within(fb.deleteUser(net.auth.currentUser));

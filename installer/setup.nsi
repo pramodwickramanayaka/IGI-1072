@@ -2,9 +2,9 @@ Unicode true
 !include MUI2.nsh
 !include FileFunc.nsh
 !define NAME "IGI 1072"
-; makensis -DVER=1.2.0 -DOUT=<folder that holds IGI-1072.exe> setup.nsi
+; makensis -DVER=1.3.0 -DOUT=<folder that holds IGI-1072.exe> setup.nsi
 !ifndef VER
-  !define VER "1.2.0"
+  !define VER "1.3.0"
 !endif
 !ifndef OUT
   !define OUT "../dist"

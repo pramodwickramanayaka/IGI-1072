@@ -23,6 +23,7 @@ Unofficial and not connected to the makers of Project I.G.I. or PlayIGI.
 - Chat, quick calls, sounds and reactions also go straight between players. They are not saved anywhere.
 - Noise cancel and voice effects run on the player's own PC.
 - While a room is open, the keys for calls and sounds work only when playigi.com is in front.
+- The song a player listens to is read from Windows only while its switch is on. Its title, channel and time are shown to friends and the room, and removed when it stops.
 - To show play time and the overlay, the app checks whether the front browser window's title is playigi.com's. Only yes or no is used. Other titles are never saved or sent. It can be turned off.
 - A player's email is stored by Firebase Authentication. The database only holds a locked copy that other players can't read.
 

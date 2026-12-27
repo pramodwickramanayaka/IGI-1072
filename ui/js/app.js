@@ -10,6 +10,7 @@ import { stage } from './stage.js';
 import { drawCard } from './card.js';
 import * as people from './people.js';
 import * as fun from './fun.js';
+import { song, line, card } from './song.js';
 
 // ---- state -------------------------------------------------------------------------------------
 let mesh = null, mic = null, muted = false, deafened = false, pttDown = false, pttTimer = 0;
@@ -42,6 +43,30 @@ function shareGame() {
   mesh?.setRank(sharing() && account.me ? people.myRank() : -1);
   account.setGame(now ?? null);
 }
+
+// ---- the song this player is listening to ---------------------------------------------------------
+let singing = null, hearing = null;
+function watchSong() {
+  const on = S.song === true && !!(account.me || mesh);
+  if (on !== hearing) { hearing = on; quiet('song_watch', { on }); }
+  if (!on) setSong(null);
+}
+function setSong(s) {
+  if (!s && !singing) return;
+  singing = s;
+  mesh?.setSong(s); account.setSong(s);
+  if (mesh) paint();
+  people.drawMySong();
+}
+/** Asked once, on the first screen after the update. Nothing is read before the answer is yes. */
+let asking = false;
+async function askSong() {
+  if (S.song !== null || asking || !S.consent || $('start').hidden || document.querySelector('dialog[open]')) return;
+  asking = true;
+  S.song = await dialog($('askSong')) === 'yes'; save(); asking = false; $('song').checked = S.song;
+  watchSong();
+}
+
 let watched = null, nearby = null;
 /** The Windows shell looks at the front window only while this is on. */
 function watchGame() {
@@ -50,7 +75,7 @@ function watchGame() {
   // In a room, the game being in front also brings up the overlay, lowers its sound and turns the keys on.
   const near = !!mesh;
   if (near !== nearby) { nearby = near; quiet('front_watch', { on: near }); if (!near) stage.setFront(false); }
-  shareGame();
+  shareGame(); watchSong();
 }
 const myName = () => account.me?.name || S.name;
 const myself = () => ({ name: myName(), pv: account.me?.pv || 0 });
@@ -328,6 +353,7 @@ function show(id) {
   if (id !== 'ingame') stopTest();
   if (id === 'start') $('rejoin').hidden = !S.last || !(($('rejoin').textContent = `Rejoin ${showCode(S.last)}`));
   if (id === 'diag') drawDiag();
+  if (id === 'start') setTimeout(askSong, 700);
   if (id === 'sounds' || id === 'calls') fun.drawKeys();
   lobby();
 }
@@ -360,9 +386,9 @@ function buildStrips() {
   for (let n = 1; n <= SEATS; n++) {
     const li = document.createElement('li');
     li.className = 'tile empty';
-    li.innerHTML = '<span class="ph"><span class="face"></span></span><div class="who"><b></b><small></small><canvas width="156" height="28"></canvas></div><i class="trk"></i><input class="vol" type="range" min="0" max="200" step="5" hidden><span class="pct"></span><button class="more" hidden></button><button class="add" hidden aria-label="Invite a friend"></button>';
+    li.innerHTML = '<span class="ph"><span class="face"></span></span><div class="who"><b></b><small></small><canvas width="156" height="28"></canvas><span class="sgl" hidden></span></div><i class="trk"></i><input class="vol" type="range" min="0" max="200" step="5" hidden><span class="pct"></span><button class="more" hidden></button><button class="add" hidden aria-label="Invite a friend"></button>';
     const q = (s) => li.querySelector(s);
-    const s = { li, face: q('.face'), name: q('b'), info: q('small'), cv: q('canvas'), trk: q('.trk'), vol: q('.vol'), pct: q('.pct'), more: q('.more'), add: q('.add'), hist: new Float32Array(20), uid: null, flat: false, held: 0 };
+    const s = { li, face: q('.face'), name: q('b'), info: q('small'), cv: q('canvas'), song: q('.sgl'), trk: q('.trk'), vol: q('.vol'), pct: q('.pct'), more: q('.more'), add: q('.add'), hist: new Float32Array(20), uid: null, flat: false, held: 0 };
     s.add.onclick = askFriend;
     s.more.onclick = () => playerBox(s.uid);
     s.vol.oninput = () => {
@@ -385,12 +411,14 @@ function buildStrips() {
 function keepVolume(uid, v) { S.volumes[uid] = v; const k = Object.keys(S.volumes); if (k.length > 60) delete S.volumes[k[0]]; save(); }
 
 /** Volume and sounds for one player. */
+let boxed = null;
 const hushed = new Set(); // players whose calls, sounds and reactions are off, until the app closes
 function playerBox(uid) {
   const who = players.get(uid), p = mesh?.peers.get(uid);
   if (!who || !p) return;
   face($('pFace'), { uid, ...who }); $('pName').textContent = who.name;
   $('pInfo').textContent = [status(uid)[0], delayOf(p)].filter(Boolean).join(', ');
+  boxed = uid; card($('pSong'), p.song);
   $('pVol').value = Math.round(p.volume * 100); $('pVolText').textContent = `${$('pVol').value}%`;
   $('pVol').oninput = () => { const v = +$('pVol').value; p.setVolume(v / 100); $('pVolText').textContent = `${v}%`; const s = strips.find((x) => x.uid === uid); if (s) { s.vol.value = v; s.vol.oninput(); } };
   $('pVol').onchange = () => keepVolume(uid, +$('pVol').value / 100);
@@ -427,7 +455,8 @@ function myStatus() {
   return [muted ? 'Muted' : 'You', ''];
 }
 
-function put(s, uid, who, text, cls, off, rank = -1) {
+function put(s, uid, who, text, cls, off, rank = -1, tune = null) {
+  line(s.song, uid ? tune : null);
   const name = who?.name || '';
   if (s.uid !== uid) {
     s.uid = uid; s.hist.fill(0); s.flat = false; s.held = 0;
@@ -474,8 +503,8 @@ function paint() {
       return put(s, null, null, next ? 'Invite a friend' : 'Free place', '', false);
     }
     s.add.hidden = true; s.li.classList.remove('call');
-    if (uid === rooms.uid) return put(s, uid, myself(), ...myStatus(), muted || deafened, mesh.rank);
-    return put(s, uid, players.get(uid), ...status(uid), mesh.peers.get(uid)?.muted, mesh.peers.get(uid)?.rank);
+    if (uid === rooms.uid) return put(s, uid, myself(), ...myStatus(), muted || deafened, mesh.rank, singing);
+    return put(s, uid, players.get(uid), ...status(uid), mesh.peers.get(uid)?.muted, mesh.peers.get(uid)?.rank, mesh.peers.get(uid)?.song);
   });
   const m = $('mute'), off = muted || deafened;
   m.setAttribute('aria-pressed', off);
@@ -566,7 +595,7 @@ const mb = (b) => (b / 1e6 >= 100 ? (b / 1e6).toFixed(0) : (b / 1e6).toFixed(1))
 let minute = 0, minutes = 0, ticked = 0;
 function everySecond() {
   play.check();
-  if (visible) { people.drawPlaytime(); if (Date.now() - minute > 60e3) { people.drawFriends(); lobby(); } }
+  if (visible) { people.drawSongs(); if ($('playerBox').open) card($('pSong'), mesh?.peers.get(boxed)?.song); people.drawPlaytime(); if (Date.now() - minute > 60e3) { people.drawFriends(); lobby(); } }
   if (Date.now() - minute > 60e3) { minute = Date.now(); shareGame(); if (++minutes % 5 === 0) account.flush(); }
   if (!mesh) return;
   const t = performance.now();
@@ -705,7 +734,7 @@ function captured(k) {
 const MOUSE = { 1: [4, 'Middle mouse'], 3: [5, 'Mouse 4'], 4: [6, 'Mouse 5'] };
 
 function bindSettings() {
-  for (const id of ['ec', 'agc', 'tones', 'saver', 'relay', 'light', 'ptt', 'overlay', 'duck', 'notify', 'xmas']) {
+  for (const id of ['ec', 'agc', 'tones', 'saver', 'relay', 'light', 'ptt', 'overlay', 'duck', 'notify', 'xmas', 'song']) {
     $(id).checked = S[id];
     $(id).onchange = () => { S[id] = $(id).checked; save(); effects[id]?.(); };
   }
@@ -725,7 +754,7 @@ function bindSettings() {
   $('play').onchange = () => { S.play = $('play').checked; save(); watchGame(); if (mesh) paint(); };
 }
 const effects = {
-  overlay: () => { watchGame(); stage.sync(); }, duck: () => { drawIngame(); watchGame(); stage.tick(); }, xmas: () => { S.light = $('light').checked; theme(); }, ec: () => reopenMic(), agc: () => reopenMic(),
+  song: () => watchSong(), overlay: () => { watchGame(); stage.sync(); }, duck: () => { drawIngame(); watchGame(); stage.tick(); }, xmas: () => { S.light = $('light').checked; theme(); }, ec: () => reopenMic(), agc: () => reopenMic(),
   saver: () => mesh?.setState({ saver: S.saver }),
   relay: () => { if (mesh) toast('This takes effect the next time you join a room.'); },
   light: theme,
@@ -861,7 +890,7 @@ function start() {
     photo: (uid) => (uid === rooms.uid ? photoOf(uid, account.me?.pv) : photoOf(uid, players.get(uid)?.pv)), blocked: (uid) => hushed.has(uid),
     send: (m) => mesh?.broadcast(m), visible: () => visible && !mini, ping: () => { if (!deafened) chime(740, 740); }, voice: retuneMic, capture: (id, b) => (waiting === id ? captured() : (waiting && captured(), capture(id, b))),
   });
-  people.start({ show, home, play, join: joinFriend, leave: leaveRoom, inviteCode: () => (mesh ? rooms.code : ''), open: async () => (mesh ? rooms.code : enter('create')), saved: () => { rooms.update(myself()); watchGame(); } });
+  people.start({ song: () => (S.song === true ? singing : undefined), setSong: (on) => { S.song = on; save(); $('song').checked = on; watchSong(); }, show, home, play, join: joinFriend, leave: leaveRoom, inviteCode: () => (mesh ? rooms.code : ''), open: async () => (mesh ? rooms.code : enter('create')), saved: () => { rooms.update(myself()); watchGame(); } });
   $('name').value = S.name;
   document.querySelectorAll('.ver').forEach((e) => { e.textContent = `Version ${about.version}`; });
   begin();
@@ -923,6 +952,7 @@ function start() {
 
   listen('shown', (v) => { seen(v); if (!v) installWhenQuiet(); });
   listen('play', (on) => play.report(!!on));
+  listen('song', (s) => setSong(s && S.song === true ? song(s.title, s.artist, s.at, s.length) : null));
   listen('front', (on) => { stage.setFront(!!on); xmas?.rest(!!on); });
   listen('hot', (id) => { if (!waiting) fun.hotkey(id); });
   listen('notice', (yes) => { const act = answer; answer = null; if (yes && act) { quiet('win_show'); act(); } });
@@ -941,6 +971,6 @@ function start() {
   setInterval(everySecond, 1000);
   setInterval(theme, 3600e3); // ends the Christmas look on time
   if (T) { setTimeout(() => checkUpdate(false), 5000); setInterval(() => { if (!mesh && !ready) checkUpdate(false); }, 6 * 3600e3); }
-  if (CONFIG.emulator) window.igi = { get mesh() { return mesh; }, rooms, players, account, play, get S() { return S; }, get mic() { return mic; }, report, setTalk, setMini, checkUpdate, stage, fun, viewCard, theme, notice, get trip() { return trip; }, get lastTrip() { return lastTrip; } };
+  if (CONFIG.emulator) window.igi = { get mesh() { return mesh; }, sing: (t, a, at, d) => setSong(t ? song(t, a, at, d) : null), askSong, rooms, players, account, play, get S() { return S; }, get mic() { return mic; }, report, setTalk, setMini, checkUpdate, stage, fun, viewCard, theme, notice, get trip() { return trip; }, get lastTrip() { return lastTrip; } };
 }
 start();

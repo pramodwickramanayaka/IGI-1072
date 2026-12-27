@@ -1,4 +1,5 @@
 // Voice: one encrypted WebRTC link to every other player. Nothing here records or stores sound.
+import { song, live, pack } from './song.js';
 export const LEVELS = [
   { name: 'Good', bitrate: 24000, ptime: 20 },
   { name: 'Fair', bitrate: 16000, ptime: 60 },
@@ -33,6 +34,7 @@ class Peer {
   deafened = false;
   game = undefined; // when their game started, null when not playing, undefined when they don't share it
   rank = -1;
+  song = null;
   stats = { rtt: null, loss: 0, jitter: null, up: 0, down: 0, path: '', proto: '' };
   heard = 0;
   gen = 0;
@@ -181,7 +183,7 @@ class Peer {
 
   tell() {
     if (this.ctl?.readyState !== 'open') return;
-    this.ctl.send(JSON.stringify({ t: 'state', w: Math.max(this.want, this.mesh.thrifty ? 1 : 0), m: this.mesh.muted, d: this.mesh.deafened, ...(this.mesh.game !== undefined && { g: this.mesh.game == null ? -1 : Math.round((now() - this.mesh.game) / 1000) }), ...(this.mesh.rank >= 0 && { r: this.mesh.rank }) }));
+    this.ctl.send(JSON.stringify({ t: 'state', w: Math.max(this.want, this.mesh.thrifty ? 1 : 0), m: this.mesh.muted, d: this.mesh.deafened, ...(this.mesh.game !== undefined && { g: this.mesh.game == null ? -1 : Math.round((now() - this.mesh.game) / 1000) }), ...(this.mesh.rank >= 0 && { r: this.mesh.rank }), ...(live(this.mesh.song) && { s: pack(this.mesh.song) }) }));
   }
 
   hear(m) {
@@ -190,6 +192,7 @@ class Peer {
       this.theirWant = Math.min(2, Math.max(0, m.w | 0)); this.muted = !!m.m; this.deafened = !!m.d;
       this.game = typeof m.g !== 'number' ? undefined : m.g < 0 ? null : now() - m.g * 1000;
       this.rank = Number.isInteger(m.r) && m.r >= 0 && m.r < 6 ? m.r : -1;
+      this.song = Array.isArray(m.s) ? song(...m.s.slice(0, 4)) : null;
       this.apply(); this.mesh.on.change();
     } else if (m.t === 'bye') this.mesh.on.bye(this.uid, this.sid);
     else this.mesh.on.extra(this.uid, m); // chat, calls, sounds and reactions
@@ -321,6 +324,7 @@ export class Mesh {
   deafened = false;
   game = undefined; // same meaning as in Peer
   rank = -1;
+  song = null;
   own = 0; // this player's own loudness, read every two seconds
   crowded = false;
   speaker = '';
@@ -382,6 +386,9 @@ export class Mesh {
   }
 
   setRank(r) { if (r === this.rank) return; this.rank = r; this.peers.forEach((p) => p.tell()); }
+
+  /** What this player is listening to, or null. */
+  setSong(s) { if (!s && !this.song) return; this.song = s; this.peers.forEach((p) => p.tell()); }
 
   setSpeaker(id) {
     this.speaker = id;

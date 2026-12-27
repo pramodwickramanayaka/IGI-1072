@@ -185,6 +185,33 @@ small.g svg{width:13px;height:13px;stroke-width:2}
 .floats span{position:absolute;bottom:86px;font-size:34px;line-height:1;animation:up 2.4s ease-out forwards}
 @keyframes up{0%{opacity:0;transform:translateY(20px) scale(.6) rotate(var(--r))}12%{opacity:1;transform:translateY(0) scale(1.1) rotate(var(--r))}100%{opacity:0;transform:translateY(-300px) scale(.9) rotate(calc(var(--r)*-1))}}
 
+/* The song somebody plays */
+.sgl{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;font-size:11.5px;line-height:1.35;color:var(--dim)}
+.sgl svg{width:13px;height:13px;flex:none;color:var(--live);stroke-width:2}
+.sgl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgl em,.sgt em{font-style:normal;font-variant-numeric:tabular-nums;flex:none}
+.sgl em:not(:empty){color:var(--text)}
+.song{display:grid;grid-template-columns:34px 1fr;column-gap:12px;align-items:center;padding:11px 13px 10px;border-radius:13px;background:var(--panel);border:1px solid var(--line);text-align:left;flex:none;width:100%;min-width:0}
+#mySong{margin:14px 0 12px}
+.pf:has(#mySong:not([hidden])) .bigface{width:84px;height:84px;margin-top:0}
+.pf:has(#mySong:not([hidden])) .bigface .face{font-size:38px;border-radius:20px}
+.pf:has(#mySong:not([hidden])) .cam{width:28px;height:28px}
+dialog .song{background:var(--bg);margin:12px 0 4px}
+.song>div{min-width:0}
+.song small{display:block;font-size:11.5px;line-height:1.3;color:var(--dim)}
+.song b{display:block;font:600 16px/1.25 Saira,"Iskoola Pota","Nirmala UI",sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song b+span{display:block;font-size:12.5px;line-height:1.35;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgt{grid-column:1/-1;display:flex;align-items:center;gap:9px;margin-top:9px;font:500 12.5px/1 Saira;color:var(--dim)}
+.sgt em:first-child{color:var(--text)}
+.sgt .bar1{flex:1;height:4px}
+.sgt .bar1 i{transition:width 1s linear}
+.eqz{display:flex;align-items:flex-end;justify-content:center;gap:3px;width:34px;height:34px;border-radius:9px;background:var(--panel2);padding:8px 0}
+.eqz i{width:3px;height:100%;border-radius:1.5px;background:var(--live);transform-origin:bottom;animation:eq .9s ease-in-out infinite alternate}
+.eqz i:nth-child(2){animation-duration:.62s;animation-delay:-.4s}
+.eqz i:nth-child(3){animation-duration:.78s;animation-delay:-.2s}
+.eqz i:nth-child(4){animation-duration:.55s;animation-delay:-.6s}
+@keyframes eq{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+
 /* Chat */
 .ct{padding-top:2px}
 .msgs{list-style:none;padding:0 6px 0 0;margin-right:-6px;flex:1;min-height:0;display:flex;flex-direction:column;gap:11px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}

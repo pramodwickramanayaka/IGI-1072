@@ -85,6 +85,41 @@ async function open(args = []) {
     ps(`Get-Process ${path.basename(exe, '.exe')} -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force`);
     is(`${name}: closing the browser ends it`, await until(async () => (await last()) === false, 12000), true);
   }
+
+  // ---- the song that is playing, from a page that tells Windows about it the way YouTube does ----
+  const LEN = 200, wav = Buffer.alloc(44 + 8000 * LEN, 128); wav.write('RIFF', 0); wav.writeUInt32LE(36 + 8000 * LEN, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(8000, 28); wav.writeUInt16LE(1, 32); wav.writeUInt16LE(8, 34); wav.write('data', 36); wav.writeUInt32LE(8000 * LEN, 40);
+  for (let i = 44; i < wav.length; i++) wav[i] = 128 + Math.round(30 * Math.sin(i * 0.35));
+  let order = '';
+  const tunes = http.createServer((q, r) => {
+    if (q.url === '/tone.wav') { const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range || ''), a = m ? +m[1] : 0, b = m && m[2] ? +m[2] : wav.length - 1; r.writeHead(m ? 206 : 200, { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-length': b - a + 1, ...(m && { 'content-range': `bytes ${a}-${b}/${wav.length}` }) }); return r.end(wav.subarray(a, b + 1)); }
+    if (q.url === '/order') { r.end(order); order = ''; return; }
+    r.setHeader('content-type', 'text/html; charset=utf-8');
+    r.end(`<title>a page</title><audio id=a src=/tone.wav autoplay loop></audio><script>const a=document.getElementById('a');setInterval(async()=>{const o=await(await fetch('/order')).text();if(o)eval(o)},300)</script>`);
+  }).listen(9446);
+  const chrome = browsers[0]?.[1];
+  if (chrome) {
+    await page.evaluate(() => { window.songs = []; window.__TAURI__.event.listen('song', (e) => window.songs.push({ got: Date.now(), song: e.payload })); });
+    const song = () => page.evaluate(() => window.songs.at(-1)?.song ?? null), told = () => page.evaluate(() => window.songs.length);
+    spawn(chrome, [`--user-data-dir=${path.join(process.env.TEMP, 'tunes')}`, '--no-first-run', '--no-default-browser-check', '--disable-sync', '--autoplay-policy=no-user-gesture-required', '--new-window', 'http://127.0.0.1:9446/'], { detached: true, stdio: 'ignore' }).unref(); await sleep(7000);
+    is('nothing is read while the switch is off', await told(), 0);
+    await page.evaluate(() => window.__TAURI__.core.invoke('song_watch', { on: true })); await sleep(4500);
+    console.log('     a page without a title for its sound:', JSON.stringify(await song())); is('a page that does not name its sound stays private', await song(), null);
+    order = "navigator.mediaSession.metadata=new MediaMetadata({title:'පියා සරන්න - Piya Saranna',artist:'Sanuka - Topic'})";
+    const one = await until(song, 9000); console.log('     song:', JSON.stringify(one));
+    is('a named song is read, in Sinhala too', one && `${one.title}|${one.artist}`, 'පියා සරන්න - Piya Saranna|Sanuka');
+    is('with its length', one && Math.round(one.length), LEN);
+    const real = () => new Promise((ok) => { const s = http.createServer((q, r) => { r.setHeader('access-control-allow-origin', '*'); r.end(); s.close(); ok(+q.url.slice(1)); }).listen(9447); order = "fetch('http://127.0.0.1:9447/'+a.currentTime,{mode:'no-cors'})"; });
+    const where = await real(), shown = await page.evaluate(() => { const x = window.songs.at(-1); return x.song.at + (Date.now() - x.got) / 1000; }); console.log(`     the page is at ${where.toFixed(1)} s, the app says ${shown.toFixed(1)} s`);
+    is('and the right time, within three seconds', Math.abs(where - shown) < 3, true);
+    const n = await told(); await sleep(6000); is('it is told once, not every second', await told(), n);
+    order = 'a.currentTime=120'; is('a jump is noticed', await until(async () => { const s = await song(); return s && s.at > 115 && s.at < 135; }, 9000), true);
+    order = "navigator.mediaSession.metadata=new MediaMetadata({title:'Next song',artist:'Someone else'});a.currentTime=0"; is('the next song too', await until(async () => (await song())?.title === 'Next song', 9000), true);
+    order = 'a.pause()'; is('a pause takes it away', await until(async () => (await song()) === null, 9000), true);
+    order = 'a.play()'; is('and play brings it back', await until(async () => (await song())?.title === 'Next song', 9000), true);
+    await page.evaluate(() => window.__TAURI__.core.invoke('song_watch', { on: false })); is('switched off, it is gone', await until(async () => (await song()) === null, 6000), true);
+    ps(`Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force`); await sleep(800);
+  }
+  tunes.close();
   await page.evaluate(() => window.__TAURI__.core.invoke('play_watch', { on: false }));
 
   // ---- on top of the game: overlay, invite card, keys and volume ----

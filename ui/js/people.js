@@ -3,6 +3,7 @@ import { $, S, icon, save, toast, face, during, dialog } from './ui.js';
 import { account, PRESETS, shrinkPhoto, userProblem, cleanUser } from './account.js';
 import { net } from './net.js';
 import { dayKey, week, spell, RANKS, rankOf, badge } from './play.js';
+import { live, line, card } from './song.js';
 
 let app;      // what app.js offers: show(id), home(), join(code), inviteCode(), play, open()
 const isOpen = (id) => !$(id).hidden;
@@ -74,9 +75,10 @@ export function openProfile() {
   if (!account.me) return showSign();
   draft = undefined;
   $('myName').value = account.me.name; $('showPlay').checked = account.me.show;
+  $('showSong').checked = S.song === true;
   label('profileMsg', '');
   drawPhoto();
-  app.show('profile');
+  app.show('profile'); drawMySong();
 }
 async function pickFile() {
   const f = $('file').files[0];
@@ -113,9 +115,9 @@ const rows = new Map();
 function row(id, build) {
   let r = rows.get(id);
   if (!r) {
-    r = { li: el('li', 'fr'), pic: el('button', 'fp'), face: el('span', 'face'), name: el('b'), info: el('small'), act: el('span', 'acts') };
+    r = { li: el('li', 'fr'), pic: el('button', 'fp'), face: el('span', 'face'), name: el('b'), info: el('small'), song: el('span', 'sgl'), act: el('span', 'acts') };
     r.pic.append(r.face, el('u'));
-    const text = el('div'); text.append(r.name, r.info);
+    const text = el('div'); text.append(r.name, r.info, r.song); r.song.hidden = true;
     r.li.append(r.pic, text, r.act);
     rows.set(id, r);
   }
@@ -143,6 +145,7 @@ function friendRow(f) {
     r.pic.setAttribute('aria-label', `About ${f.name}`);
     r.pic.onclick = r.name.onclick = () => friendBox(f);
     r.li.className = `fr ${f.game ? 'play' : f.on ? 'onl' : 'off'}`;
+    r.friend = f; line(r.song, f.on ? f.song : null);
     const code = app.inviteCode();
     if (!f.on) findLast(f);
     setInfo(r.info, f.game ? `In game ${spell(inGame(f))}` : f.on ? (f.room ? 'In a room, not playing' : 'App open, not playing') : lastSeen.get(f.uid) || 'Offline', !!f.game);
@@ -217,7 +220,23 @@ async function sendRequest() {
   } catch (e) { label('addMsg', e.message, true); }
 }
 
+/** Every second: the running times on whatever is open. */
+export function drawSongs() {
+  if (isOpen('friends')) rows.forEach((r) => { if (r.friend) line(r.song, r.friend.on ? r.friend.song : null); });
+  if ($('friendBox').open && shown) card($('fSong'), shown.on ? shown.song : null);
+  drawMySong();
+}
+/** The player's own profile shows what friends see. */
+export function drawMySong() {
+  if (!isOpen('profile')) return;
+  const s = app.song();
+  card($('mySong'), s || null);
+  $('songHint').textContent = s === undefined || live(s) ? 'Friends see the title and the time.' : 'Nothing is playing on this PC now.';
+}
+
+let shown = null;
 async function friendBox(f) {
+  shown = f; card($('fSong'), f.on ? f.song : null);
   face($('fFace'), f); $('fName').textContent = f.name; $('fUser').textContent = f.user;
   $('fText').textContent = 'Checking play time…';
   const d = $('friendBox');
@@ -381,6 +400,7 @@ export function start(offer) {
   $('noPhoto').onclick = () => { draft = ''; drawPhoto(); };
   $('myName').oninput = drawPhoto;
   $('myName').onkeydown = (e) => { if (e.key === 'Enter') $('saveProfile').click(); };
+  $('showSong').onchange = () => { app.setSong($('showSong').checked); drawMySong(); };
   $('saveProfile').onclick = () => during($('saveProfile'), saveProfile);
 
   $('openProfile').onclick = $('goProfile').onclick = openProfile;
