@@ -27,6 +27,7 @@
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.8 5.8A8 8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.7 3.3M6.2 7.6A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.5a8.5 8.5 0 0 0 4-1M4 4l16 16"/></symbol>
   <symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8.5h3.2L9 6h6l1.8 2.5H20a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M9.5 17.5V6l9-2v11.5"/><circle cx="7" cy="17.5" r="2.5"/><circle cx="16" cy="15.5" r="2.5"/></symbol>
   <symbol id="i-aim" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5.5h14A1.5 1.5 0 0 1 20.5 7v8.5A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.500-1.5V7A1.5 1.5 0 0 1 5 5.5z"/></symbol>
   <symbol id="i-pads" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></symbol>
@@ -157,6 +158,7 @@
     <label class="row"><span>Show who is talking<small>Also shows calls and messages. Your clicks go through it.</small></span><input type="checkbox" class="sw" id="overlay"></label>
     <div class="row"><span>Position</span><div class="mon" id="corner" role="radiogroup"><button data-v="tl" aria-label="Top left"></button><button data-v="tr" aria-label="Top right"></button><button data-v="bl" aria-label="Bottom left"></button><button data-v="br" aria-label="Bottom right"></button></div></div>
     <label class="row"><span>Tell me when a friend starts playing</span><input type="checkbox" class="sw" id="notify"></label>
+    <label class="row"><span>Show the song I play<small>Friends and your room see the title and the time.</small></span><input type="checkbox" class="sw" id="song"></label>
   </main>
 
   <main id="rank" class="screen fl" hidden>
@@ -175,13 +177,14 @@
 
   <main id="profile" class="screen pf" hidden>
     <div class="bigface"><span class="face" id="myFace"></span><button class="cam" id="cam" aria-label="Upload photo" title="Upload photo"><svg><use href="#i-cam"/></svg></button></div>
+    <div class="song" id="mySong" hidden></div>
     <div class="two"><button class="btn sm hot" id="upload">Upload photo</button><button class="btn sm" id="noPhoto">Remove</button></div>
     <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
     <p class="lbl">Or pick one</p>
     <div class="pks" id="picks"></div>
     <label class="field"><span>Name</span><input id="myName" maxlength="16" spellcheck="false"></label>
     <label class="row"><span>Show my play time<small>Friends see when you are on playigi.com and for how long.</small></span><input type="checkbox" class="sw" id="showPlay"></label>
-    <div class="row nb"><span>What the app checks<small>Only whether playigi.com is the tab in front, from the browser window’s title. Other sites are never saved or sent.</small></span></div>
+    <label class="row"><span>Show the song I play<small id="songHint"></small></span><input type="checkbox" class="sw" id="showSong"></label>
     <p class="msg" id="profileMsg" role="status"></p>
     <button class="btn main end" id="saveProfile">Save profile</button>
   </main>
@@ -238,7 +241,7 @@
     <div class="about">
       <strong>IGI 1072</strong> <span class="ver"></span>
       <p>Made by VYROX Team. Unofficial and not connected to the makers of Project I.G.I. or PlayIGI.</p>
-      <p>Voice and chat are encrypted between players and never recorded.</p>
+      <p>Voice and chat are encrypted between players and never recorded. For play time, the app only checks whether playigi.com is the tab in front, from the browser window’s title. Other sites are never saved or sent.</p>
     </div>
   </main>
 
@@ -270,8 +273,15 @@
     <div><button class="btn" value="no">No thanks</button><button class="btn main" value="yes">Show it</button></div>
   </dialog>
 
+  <dialog id="askSong">
+    <h2>Show the song you play?</h2>
+    <p>When you listen to something on YouTube or in a music player, friends see its title and how far it is. The app reads this from Windows, where it shows next to the volume buttons. Nothing is kept once it stops.</p>
+    <div><button class="btn" value="no">No thanks</button><button class="btn main" value="yes">Show it</button></div>
+  </dialog>
+
   <dialog id="playerBox">
     <div class="fhead"><span class="face" id="pFace"></span><span><h2 id="pName"></h2><small id="pInfo"></small></span></div>
+    <div class="song" id="pSong" hidden></div>
     <label class="row vol"><span>Volume</span><input type="range" class="rg" id="pVol" min="0" max="200" step="5"><em id="pVolText"></em></label>
     <label class="row"><span>Their calls, sounds and reactions</span><input type="checkbox" class="sw" id="pFun"></label>
     <div><button class="btn" value="no">Done</button></div>
@@ -286,6 +296,7 @@
 
   <dialog id="friendBox">
     <div class="fhead"><span class="face" id="fFace"></span><span><h2 id="fName"></h2><small id="fUser"></small></span></div>
+    <div class="song" id="fSong" hidden></div>
     <p id="fText"></p>
     <div><button class="btn danger" value="remove" id="fRemove">Remove friend</button><button class="btn" value="no">Close</button></div>
   </dialog>

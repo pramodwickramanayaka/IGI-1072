@@ -70,6 +70,28 @@
         }
       }
     },
+    "songs": {
+      "$uid": {
+        ".read": "auth != null && auth.token.email != null && (auth.uid === $uid || root.child('friends/'+$uid+'/'+auth.uid).exists())",
+        ".write": "auth != null && auth.token.email != null && auth.uid === $uid && (!newData.exists() || root.child('profiles/'+auth.uid).exists())",
+        ".validate": "newData.hasChildren(['t', 's', 'd'])",
+        "t": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"
+        },
+        "a": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "s": {
+          ".validate": "newData.isNumber() && newData.val() <= now + 60000"
+        },
+        "d": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 86400"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "playtime": {
       "$uid": {
         ".read": "auth != null && auth.token.email != null && (auth.uid === $uid || (root.child('friends/'+$uid+'/'+auth.uid).exists() && root.child('profiles/'+$uid+'/show').val() === true))",

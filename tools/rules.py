@@ -63,6 +63,16 @@ rules = {"rules": {".read": False, ".write": False,
    "game": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
    "room": {".validate": "newData.isString() && newData.val().length === 8 && newData.val().matches(/^[A-HJ-NP-Z2-9]+$/)"},
    "$other": NOPE}},
+ # What a player is listening to: title, channel, when it began and how long it is. Gone when it stops.
+ "songs": {"$uid": {
+   ".read": f"{SIGNED} && (auth.uid === $uid || {friend('$uid', 'auth.uid')})",
+   ".write": f"{OWN} && ({GONE} || {HAS_PROFILE})",
+   ".validate": "newData.hasChildren(['t', 's', 'd'])",
+   "t": {".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 200"},
+   "a": {".validate": "newData.isString() && newData.val().length <= 120"},
+   "s": {".validate": "newData.isNumber() && newData.val() <= now + 60000"},
+   "d": {".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 86400"},
+   "$other": NOPE}},
  "playtime": {"$uid": {
    ".read": f"{SIGNED} && (auth.uid === $uid || ({friend('$uid', 'auth.uid')} && root.child('profiles/'+$uid+'/show').val() === true))",
    ".write": f"{OWN} && {GONE}",

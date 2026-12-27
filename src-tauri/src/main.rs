@@ -5,6 +5,7 @@ mod duck;
 mod mixer;
 mod over;
 mod play;
+mod song;
 mod sys;
 mod update;
 
@@ -33,6 +34,9 @@ static MUTE_KEY: AtomicU32 = AtomicU32::new(0);
 static WATCH_GAME: AtomicBool = AtomicBool::new(false);
 /// True while a room is open: the app then also needs to know quickly when the game comes to the front.
 static WATCH_FRONT: AtomicBool = AtomicBool::new(false);
+/// Whether the player wants the song they are playing to be shown. The number changes with every call, so the page hears the song again.
+static WATCH_SONG: AtomicBool = AtomicBool::new(false);
+static SONG_ASKED: AtomicU32 = AtomicU32::new(0);
 static FRONT: AtomicBool = AtomicBool::new(false);
 /// Keys for calls, sounds and reactions, with a number that changes whenever the list does.
 static HOTKEYS: Mutex<(u32, Vec<Hotkey>)> = Mutex::new((0, Vec::new()));
@@ -141,6 +145,13 @@ fn set_keys(ptt: u32, mute: u32) {
 #[tauri::command]
 fn play_watch(on: bool) {
     WATCH_GAME.store(on, Relaxed);
+}
+
+/// Off means the app never asks Windows what is playing.
+#[tauri::command]
+fn song_watch(on: bool) {
+    WATCH_SONG.store(on, Relaxed);
+    SONG_ASKED.fetch_add(1, Relaxed);
 }
 
 /// Only the keys in this list are taken, and only while the game is in front.
@@ -310,6 +321,30 @@ fn watch_game(app: AppHandle) {
     });
 }
 
+/// Tells the page when a song starts, stops, or jumps. In between, the page counts the seconds itself.
+fn watch_song(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut player = song::Player::new();
+        let (mut told, mut asked, mut quiet) = (None, 0, 0);
+        loop {
+            std::thread::sleep(Duration::from_millis(1500));
+            let ask = SONG_ASKED.load(Relaxed);
+            let on = WATCH_SONG.load(Relaxed);
+            let now = if on { player.now() } else { None };
+            // A short gap between two songs is not worth telling.
+            quiet = if now.is_none() { quiet + 1 } else { 0 };
+            if on && quiet == 1 && told.is_some() && ask == asked {
+                continue;
+            }
+            if ask != asked || !song::same(&told, &now) {
+                asked = ask;
+                let _ = app.emit_to("main", "song", now.clone());
+                told = now.map(|s| (s, std::time::Instant::now()));
+            }
+        }
+    });
+}
+
 /// In a room, notices the game coming to the front within a third of a second.
 fn watch_front(app: AppHandle) {
     std::thread::spawn(move || loop {
@@ -432,6 +467,7 @@ fn main() {
             autostart_get,
             autostart_set,
             set_hotkeys,
+            song_watch,
             front_watch,
             duck,
             win_show,
@@ -454,6 +490,7 @@ fn main() {
             watch_keys(app.handle().clone());
             watch_game(app.handle().clone());
             watch_front(app.handle().clone());
+            watch_song(app.handle().clone());
             watch_hotkeys(app.handle().clone());
             if let Ok(dir) = app.path().app_local_data_dir() {
                 duck::start(dir.join("volume.txt"));

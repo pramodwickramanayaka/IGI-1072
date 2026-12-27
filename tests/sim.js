@@ -3,7 +3,7 @@ const PORT = 9333, URL_ = `http://127.0.0.1:${PORT}/`;
 exports.launch = async (opts = {}) => chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--no-sandbox', ...(opts.args || [])] });
 exports.player = async (b, name, set = {}, size = { width: 380, height: 660 }) => {
   const ctx = await b.newContext({ viewport: size, permissions: ['microphone', 'clipboard-read', 'clipboard-write'], deviceScaleFactor: 2 });
-  await ctx.addInitScript((s) => { if (!localStorage.getItem('igi1072')) localStorage.setItem('igi1072', JSON.stringify({ consent: true, tones: false, guest: true, play: false, ...s })); }, set);
+  await ctx.addInitScript((s) => { if (!localStorage.getItem('igi1072')) localStorage.setItem('igi1072', JSON.stringify({ consent: true, tones: false, guest: true, play: false, song: false, ...s })); }, set);
   const p = await ctx.newPage(); p.errs = [];
   p.on('console', (m) => { if (['error', 'warning'].includes(m.type())) p.errs.push(m.text()); });
   p.on('pageerror', (e) => p.errs.push('PAGEERR ' + e.message + (e.stack || '').split('\n').slice(1, 4).join(' ')));
