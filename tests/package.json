@@ -1,0 +1,9 @@
+{
+  "name": "igi-1072-tests",
+  "private": true,
+  "dependencies": {
+    "playwright-core": "^1.66.1",
+    "targaryen": "^3.1.0",
+    "ws": "^8.23.4"
+  }
+}

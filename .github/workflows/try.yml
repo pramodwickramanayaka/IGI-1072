@@ -1,0 +1,20 @@
+# Tests the finished 1.3.0 installer on real Windows. Only on this branch.
+name: Try 1.3.0
+on:
+  push:
+    branches: ['wip/try-1.3.0']
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Test on this Windows
+        continue-on-error: true
+        timeout-minutes: 14
+        shell: bash
+        env: { SHOW: '1' }
+        run: |
+          (cd tests && npm ci --no-audit --no-fund)
+          node tests/windows.js 1.3.0
