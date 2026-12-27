@@ -6,7 +6,7 @@ const S = require('./sim');
   const at = async (when, set = {}) => {
     const c = await b.newContext({ viewport: { width: 380, height: 660 }, timezoneId: 'Asia/Colombo', deviceScaleFactor: 2 }), p = await c.newPage();
     p.errs = []; p.on('pageerror', (e) => p.errs.push(e.message));
-    await p.addInitScript(({ when, set }) => { const D = Date; let off = new D(when) - D.now(); window.jump = (w) => { off = new D(w) - D.now(); }; window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; if (!localStorage.getItem('igi1072')) localStorage.setItem('igi1072', JSON.stringify({ consent: true, guest: true, play: false, name: 'Pramod', ...set })); }, { when, set });
+    await p.addInitScript(({ when, set }) => { const D = Date; let off = new D(when) - D.now(); window.jump = (w) => { off = new D(w) - D.now(); }; window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + off); } static now() { return D.now() + off; } }; if (!localStorage.getItem('igi1072')) localStorage.setItem('igi1072', JSON.stringify({ consent: true, guest: true, play: false, song: false, name: 'Pramod', ...set })); }, { when, set });
     await p.goto('http://127.0.0.1:9333/'); await p.waitForSelector('#start:not([hidden])'); await S.sleep(500); return p;
   };
   const look = (p) => p.evaluate(() => `${'xmas' in document.documentElement.dataset} ${document.querySelectorAll('.snow,.string,.night').length} ${document.getElementById('greet').textContent} row:${!document.getElementById('xmasRow').hidden}`);
